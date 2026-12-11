@@ -16,7 +16,6 @@ import com.hypixel.hytale.protocol.packets.interface_.CustomUIEventBindingType;
 import com.hypixel.hytale.protocol.packets.interface_.Page;
 import com.hypixel.hytale.protocol.packets.inventory.DropItemStack;
 import com.hypixel.hytale.protocol.packets.inventory.SmartMoveItemStack;
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.builtin.adventure.memories.component.PlayerMemories;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.ui.Anchor;
@@ -31,6 +30,7 @@ import com.hypixel.hytale.server.core.ui.builder.UIEventBuilder;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.supremosan.custominventory.CustomInventoryPlugin;
 import com.supremosan.custominventory.api.*;
 import com.supremosan.custominventory.inventory.NativeInventoryContent;
 import com.supremosan.custominventory.inventory.NativeInventorySection;
@@ -48,6 +48,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -666,6 +667,19 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         dropHoveredItem(ref, store, null);
     }
 
+    /** Opens the utility quick-select wheel, or closes it when it is open. Call on the world thread. */
+    public void toggleUtilityWheel(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
+        boolean opening = !playerPanel.isUtilityWheelOpen();
+        if (opening) inventoryPanels.observeUtilityHover(null, true);
+        playerPanel.handleEvent(activeContext, new InventoryContentEvent(
+                opening ? UtilitySlotSelector.OPEN : UtilitySlotSelector.CLOSE, "", null));
+        var commands = new UICommandBuilder();
+        playerPanel.refresh(activeContext, commands, "#PlayerPanelHost");
+        inventoryPanels.refreshDropAction(activeContext, commands);
+        sendPresentationUpdate(ref, store, commands);
+    }
+
     public void smartMoveItem(Ref<EntityStore> ref, Store<EntityStore> store, SmartMoveItemStack packet) {
         if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store) || packet == null) return;
         inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("QuickMove",
@@ -750,41 +764,47 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     private void startPanelRefresh() {
         if (panelRefresh != null) return;
-        panelRefresh = HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(() -> {
-            if (dismissed || !panelRefreshQueued.compareAndSet(false, true)) return;
-            var context = activeContext;
-            if (context == null) { panelRefreshQueued.set(false); return; }
-            try {
-                context.store().getExternalData().getWorld().execute(() -> {
-                    try {
-                        if (dismissed || playerRef.getReference() != context.ref() || !isActive(context.ref(), context.store())
-                                || !remainInAdventure(context.ref(), context.store())) return;
-                        var commands = new UICommandBuilder();
-                        playerPanel.refresh(context, commands, "#PlayerPanelHost");
-                        inventoryPanels.refreshHotbar(context, commands, "#InventoryShell");
-                        inventoryPanels.refreshUtility(context, commands, "#InventoryShell");
-                        var tabs = readNativeTabState(context);
-                        if (!tabs.equals(nativeTabState)) {
-                            if (nativeTabState != null && (tabs.memoryCapacity() != nativeTabState.memoryCapacity()
-                                    || tabs.backpackCapacity() != nativeTabState.backpackCapacity())) requestRefresh();
-                            else { writeNativeBadges(commands, tabs); nativeTabState = tabs; }
-                        }
-                        if (activeContent instanceof CollectedMemoriesContent memories && memories.needsRefresh(context)) requestRefresh();
-                        if (commands.getCommands().length == 0) return;
-                        var player = context.store().getComponent(context.ref(), Player.getComponentType());
-                        player.getPageManager().updateLegacyCustomPage(new CustomPage(getClass().getName(),
-                                false, false, getLifetime(), commands.getCommands(), new UIEventBuilder().getEvents()));
-                    } catch (RuntimeException failure) {
-                        LOGGER.atWarning().withCause(failure).log("Failed to update inventory player panel");
-                    } finally {
-                        panelRefreshQueued.set(false);
+        try {
+            panelRefresh = CustomInventoryPlugin.get().getTaskRegistry().scheduleAtFixedRate(this::refreshPanel, 1, 1, TimeUnit.SECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            // The plugin is not enabled: the panel keeps its last state.
+        }
+    }
+
+    private void refreshPanel() {
+        if (dismissed || !panelRefreshQueued.compareAndSet(false, true)) return;
+        var context = activeContext;
+        if (context == null) { panelRefreshQueued.set(false); return; }
+        try {
+            context.store().getExternalData().getWorld().execute(() -> {
+                try {
+                    if (dismissed || playerRef.getReference() != context.ref() || !isActive(context.ref(), context.store())
+                            || !remainInAdventure(context.ref(), context.store())) return;
+                    var commands = new UICommandBuilder();
+                    playerPanel.refresh(context, commands, "#PlayerPanelHost");
+                    inventoryPanels.refreshHotbar(context, commands, "#InventoryShell");
+                    inventoryPanels.refreshUtility(context, commands, "#InventoryShell");
+                    var tabs = readNativeTabState(context);
+                    if (!tabs.equals(nativeTabState)) {
+                        if (nativeTabState != null && (tabs.memoryCapacity() != nativeTabState.memoryCapacity()
+                                || tabs.backpackCapacity() != nativeTabState.backpackCapacity())) requestRefresh();
+                        else { writeNativeBadges(commands, tabs); nativeTabState = tabs; }
                     }
-                });
-            } catch (RuntimeException failure) {
-                panelRefreshQueued.set(false);
-                LOGGER.atWarning().withCause(failure).log("Failed to queue inventory player panel update");
-            }
-        }, 1, 1, TimeUnit.SECONDS);
+                    if (activeContent instanceof CollectedMemoriesContent memories && memories.needsRefresh(context)) requestRefresh();
+                    if (commands.getCommands().length == 0) return;
+                    var player = context.store().getComponent(context.ref(), Player.getComponentType());
+                    player.getPageManager().updateLegacyCustomPage(new CustomPage(getClass().getName(),
+                            false, false, getLifetime(), commands.getCommands(), new UIEventBuilder().getEvents()));
+                } catch (RuntimeException failure) {
+                    LOGGER.atWarning().withCause(failure).log("Failed to update inventory player panel");
+                } finally {
+                    panelRefreshQueued.set(false);
+                }
+            });
+        } catch (RuntimeException failure) {
+            panelRefreshQueued.set(false);
+            LOGGER.atWarning().withCause(failure).log("Failed to queue inventory player panel update");
+        }
     }
 
     private void dismissContent() {

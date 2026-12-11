@@ -90,8 +90,8 @@ public final class InventoryOperations {
         Result result = validate(selection, source, target, targetSlot, quantity, false);
         if (result != Result.SUBMITTED) return result;
         if (selection.section() == NativeInventorySection.EXTRA || targetSection == NativeInventorySection.EXTRA) {
-            source.moveItemStackFromSlotToSlot((short) selection.slot(), quantity, target, (short) targetSlot);
-            return Result.SUBMITTED;
+            var moved = source.moveItemStackFromSlotToSlot((short) selection.slot(), quantity, target, (short) targetSlot);
+            return moved.succeeded() ? Result.SUBMITTED : Result.DENIED;
         }
 
         InventoryUtils.moveItem(ref, selection.section().id(), selection.slot(), quantity,

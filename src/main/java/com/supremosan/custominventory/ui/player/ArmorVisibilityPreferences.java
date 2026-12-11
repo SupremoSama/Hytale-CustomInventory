@@ -77,6 +77,7 @@ public final class ArmorVisibilityPreferences {
                 slot == Slot.CUIRASS ? !settings.hideCuirass() : settings.hideCuirass(),
                 slot == Slot.GAUNTLETS ? !settings.hideGauntlets() : settings.hideGauntlets(),
                 slot == Slot.PANTS ? !settings.hidePants() : settings.hidePants(),
-                settings.voiceSettings());
+                settings.voiceSettings(),
+                settings.autoRefillHotbar());
     }
 }

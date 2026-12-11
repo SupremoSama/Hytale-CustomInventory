@@ -164,6 +164,22 @@ public final class InventoryPacketBridge implements AutoCloseable {
 
     public void worldRemoval(PlayerRef playerRef) { router.worldRemoval(playerRef); }
 
+    /** Drop hotkey: drops the hovered or selected stack when this player's inventory is open. World thread only. */
+    public void dropHoveredHotkey(PlayerRef playerRef) {
+        if (!registered || closed) return;
+        var context = currentContext(playerRef);
+        var page = ownedPage(context);
+        if (page != null) page.dropHoveredItem(context.ref(), context.store());
+    }
+
+    /** Utility wheel hotkey: opens or closes the wheel when this player's inventory is open. World thread only. */
+    public void utilityWheelHotkey(PlayerRef playerRef) {
+        if (!registered || closed) return;
+        var context = currentContext(playerRef);
+        var page = ownedPage(context);
+        if (page != null) page.toggleUtilityWheel(context.ref(), context.store());
+    }
+
     public int trackedConnections() { return router.trackedConnections(); }
 
     @Override

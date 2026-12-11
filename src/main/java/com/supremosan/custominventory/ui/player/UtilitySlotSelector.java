@@ -165,6 +165,10 @@ public final class UtilitySlotSelector {
         return true;
     }
 
+    public boolean isOpen() {
+        return open;
+    }
+
     public static boolean isPresentationEvent(String action) {
         return OPEN.equals(action) || CLOSE.equals(action) || HOVER.equals(action) || UNHOVER.equals(action)
                 || HOVER_CENTER.equals(action) || UNHOVER_CENTER.equals(action);

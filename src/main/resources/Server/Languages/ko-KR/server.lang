@@ -39,3 +39,7 @@ custominventory.extraequipment.slot.belt=벨트
 custominventory.extraequipment.visible={0}: 표시 중. 클릭하여 숨기기.
 custominventory.extraequipment.hidden={0}: 숨김. 클릭하여 표시.
 custominventory.extraequipment.locked={0}: 장착 중에는 항상 표시됩니다.
+custominventory.hotkey.drop.name=인벤토리: 가리킨 아이템 버리기
+custominventory.hotkey.drop.description=인벤토리가 열려 있을 때 커서 아래의 아이템 묶음을 버립니다.
+custominventory.hotkey.utility_wheel.name=인벤토리: 유틸리티 휠
+custominventory.hotkey.utility_wheel.description=인벤토리가 열려 있을 때 유틸리티 빠른 선택 휠을 열거나 닫습니다.

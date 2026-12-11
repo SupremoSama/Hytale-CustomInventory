@@ -46,3 +46,7 @@ custominventory.inventory.pants=Grebas
 custominventory.inventory.armor_visible={0}: visible. Haz clic para ocultar.
 custominventory.inventory.armor_hidden={0}: oculto. Haz clic para mostrar.
 custominventory.inventory.armor_locked={0}: la visibilidad está bloqueada por este mundo.
+custominventory.hotkey.drop.name=Inventario: soltar objeto señalado
+custominventory.hotkey.drop.description=Suelta la pila bajo el cursor con el inventario abierto.
+custominventory.hotkey.utility_wheel.name=Inventario: rueda de utilidades
+custominventory.hotkey.utility_wheel.description=Abre o cierra la rueda de selección rápida de utilidades con el inventario abierto.

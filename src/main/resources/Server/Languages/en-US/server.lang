@@ -46,3 +46,7 @@ custominventory.inventory.pants=Leg armor
 custominventory.inventory.armor_visible={0}: visible. Click to hide.
 custominventory.inventory.armor_hidden={0}: hidden. Click to show.
 custominventory.inventory.armor_locked={0}: visibility is locked by this world.
+custominventory.hotkey.drop.name=Inventory: drop hovered item
+custominventory.hotkey.drop.description=Drops the stack under the cursor while the inventory is open.
+custominventory.hotkey.utility_wheel.name=Inventory: utility wheel
+custominventory.hotkey.utility_wheel.description=Opens or closes the utility quick-select wheel while the inventory is open.

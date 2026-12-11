@@ -89,6 +89,10 @@ public final class PlayerInventoryPanel {
         return anchor;
     }
 
+    public boolean isUtilityWheelOpen() {
+        return utilitySelector.isOpen();
+    }
+
     public boolean handleEvent(InventoryContext context, InventoryContentEvent event) {
         if ("ToggleExtraEquipment".equals(event.action())) {
             equipmentVisible = !equipmentVisible;

@@ -5,6 +5,7 @@ import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.event.events.player.PlayerDisconnectEvent;
+import com.hypixel.hytale.server.core.event.events.player.PlayerInputActionEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.event.events.player.RemovedPlayerFromWorldEvent;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
@@ -29,6 +30,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class CustomInventoryPlugin extends JavaPlugin {
+    /** Input action ids, from {@code Server/InputActions/<id>.json}. Players can rebind them in Controls. */
+    public static final String DROP_HOTKEY = "CustomInventory_DropHovered";
+    public static final String UTILITY_WHEEL_HOTKEY = "CustomInventory_UtilityWheel";
     private static volatile CustomInventoryPlugin instance;
     private final InventoryRegistry registry = new InventoryRegistry();
     private final Set<InventoryShellPage> sessions = ConcurrentHashMap.newKeySet();
@@ -94,6 +98,10 @@ public final class CustomInventoryPlugin extends JavaPlugin {
                 "Backpack", 20, context -> new BackpackInventoryContent()));
         getCommandRegistry().registerCommand(new CustomInventoryCommand(this));
         getEventRegistry().registerGlobal(PlayerReadyEvent.class, this::onPlayerReady);
+        registerInputAction(PlayerInputActionEvent.Started.class, DROP_HOTKEY,
+                event -> packetBridge.dropHoveredHotkey(event.getPlayerRefComponent()));
+        registerInputAction(PlayerInputActionEvent.Started.class, UTILITY_WHEEL_HOTKEY,
+                event -> packetBridge.utilityWheelHotkey(event.getPlayerRefComponent()));
         getEventRegistry().registerGlobal(PlayerDisconnectEvent.class, event -> {
             PlayerModelRenderer.onPlayerLeave(event.getPlayerRef().getUuid());
             packetBridge.disconnect(event.getPlayerRef());

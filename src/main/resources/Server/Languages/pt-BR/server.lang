@@ -46,3 +46,7 @@ custominventory.inventory.pants=Armadura das pernas
 custominventory.inventory.armor_visible={0}: visível. Clique para ocultar.
 custominventory.inventory.armor_hidden={0}: oculto. Clique para mostrar.
 custominventory.inventory.armor_locked={0}: a visibilidade está bloqueada neste mundo.
+custominventory.hotkey.drop.name=Inventário: soltar item sob o cursor
+custominventory.hotkey.drop.description=Solta a pilha sob o cursor com o inventário aberto.
+custominventory.hotkey.utility_wheel.name=Inventário: roda de utilitários
+custominventory.hotkey.utility_wheel.description=Abre ou fecha a roda de seleção rápida de utilitários com o inventário aberto.

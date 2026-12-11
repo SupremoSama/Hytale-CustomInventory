@@ -46,3 +46,7 @@ custominventory.inventory.pants=Jambières
 custominventory.inventory.armor_visible={0} : visible. Cliquez pour masquer.
 custominventory.inventory.armor_hidden={0} : masqué. Cliquez pour afficher.
 custominventory.inventory.armor_locked={0} : la visibilité est verrouillée par ce monde.
+custominventory.hotkey.drop.name=Inventaire : lâcher l'objet survolé
+custominventory.hotkey.drop.description=Lâche la pile sous le curseur lorsque l'inventaire est ouvert.
+custominventory.hotkey.utility_wheel.name=Inventaire : roue utilitaire
+custominventory.hotkey.utility_wheel.description=Ouvre ou ferme la roue de sélection rapide des utilitaires lorsque l'inventaire est ouvert.

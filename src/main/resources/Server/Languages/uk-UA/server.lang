@@ -39,3 +39,7 @@ custominventory.extraequipment.slot.belt=Пояс
 custominventory.extraequipment.visible={0}: видимий. Натисніть, щоб приховати.
 custominventory.extraequipment.hidden={0}: прихований. Натисніть, щоб показати.
 custominventory.extraequipment.locked={0}: завжди видимий, поки екіпірований.
+custominventory.hotkey.drop.name=Інвентар: викинути предмет під курсором
+custominventory.hotkey.drop.description=Викидає стос під курсором, коли інвентар відкрито.
+custominventory.hotkey.utility_wheel.name=Інвентар: колесо утиліт
+custominventory.hotkey.utility_wheel.description=Відкриває або закриває колесо швидкого вибору утиліт, коли інвентар відкрито.

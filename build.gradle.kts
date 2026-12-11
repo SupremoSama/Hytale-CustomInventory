@@ -43,6 +43,8 @@ val assetsZip = providers.gradleProperty("hytaleAssetsZip")
 val serverRunDirectory = providers.gradleProperty("serverRunDir").orElse("run").map { file(it) }
 val serverAuthMode = providers.gradleProperty("serverAuthMode").orElse("authenticated")
 val serverBind = providers.gradleProperty("serverBind").orElse("127.0.0.1:5520")
+val trueBackpackLibs = providers.gradleProperty("trueBackpackLibs")
+    .orElse("../Hytale-TrueBackpack/build/libs").map { file(it) }.get()
 
 val prepareRunServer = tasks.register("prepareRunServer") {
     group = "hytale"
@@ -56,6 +58,17 @@ val prepareRunServer = tasks.register("prepareRunServer") {
             from(tasks.jar.get().archiveFile)
             into(runDirectory.resolve("mods"))
             rename { "CustomInventory-dev.jar" }
+        }
+        // TrueBackpack runs beside CustomInventory: install its last build (run its `jar` task first).
+        val trueBackpack = fileTree(trueBackpackLibs) {
+            include("TrueBackpack-*.jar")
+            exclude("*-sources.jar", "*-TRANSMOG.jar")
+        }.files.maxByOrNull { it.lastModified() }
+        if (trueBackpack == null) logger.warn("TrueBackpack jar not found in $trueBackpackLibs: running without it.")
+        else copy {
+            from(trueBackpack)
+            into(runDirectory.resolve("mods"))
+            rename { "TrueBackpack-dev.jar" }
         }
 
         val permissions = runDirectory.resolve("permissions.json").toPath()

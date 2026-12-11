@@ -39,3 +39,7 @@ custominventory.extraequipment.slot.belt=腰帶
 custominventory.extraequipment.visible={0}：可見。點擊隱藏。
 custominventory.extraequipment.hidden={0}：已隱藏。點擊顯示。
 custominventory.extraequipment.locked={0}：裝備時始終可見。
+custominventory.hotkey.drop.name=背包：丟棄游標下的物品
+custominventory.hotkey.drop.description=背包開啟時，丟棄游標下的物品堆。
+custominventory.hotkey.utility_wheel.name=背包：工具輪盤
+custominventory.hotkey.utility_wheel.description=背包開啟時，開啟或關閉工具快速選擇輪盤。
