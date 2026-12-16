@@ -4,16 +4,16 @@ $Snd = "SoundStyle.ui";
 
 Group {
   LayoutMode: Left;
-  Button #TakeAllButton { Anchor: (Width: 40, Right: 4); NavOrder: 0; TooltipText: %client.inventory.chest.tooltip.takeAll; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
+  Button #TakeAllButton { Anchor: (Width: 40, Right: 4); NavOrder: 0; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
     Group { Anchor: (Width: 24, Height: 24); Background: "Textures/TakeAll.png"; }
   }
-  Button #PutAllButton { Anchor: (Width: 40); NavOrder: 1; TooltipText: %client.inventory.chest.tooltip.putAll; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@Shuffle);
+  Button #PutAllButton { Anchor: (Width: 40); NavOrder: 1; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@Shuffle);
     Group { Anchor: (Width: 24, Height: 24); Background: "Textures/PutAll.png"; }
   }
-  Button #QuickStackButton { Anchor: (Width: 40, Right: 4); NavOrder: 2; TooltipText: %client.inventory.chest.tooltip.quickStack; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
+  Button #QuickStackButton { Anchor: (Width: 40, Right: 4); NavOrder: 2; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
     Group { Anchor: (Width: 24, Height: 24); Background: "Textures/QuickStack.png"; }
   }
-  Button #BackpackSortButton { Anchor: (Width: 40, Right: 7); NavOrder: 3; TooltipText: %client.inventory.button.autoSort.tooltip; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
+  Button #BackpackSortButton { Anchor: (Width: 40, Right: 7); NavOrder: 3; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
     Group { Anchor: (Width: 24, Height: 24); Background: "Textures/AutoSortIcon.png"; }
   }
 }

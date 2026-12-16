@@ -17,6 +17,7 @@ import com.hypixel.hytale.protocol.packets.interface_.Page;
 import com.hypixel.hytale.protocol.packets.inventory.DropItemStack;
 import com.hypixel.hytale.protocol.packets.inventory.SmartMoveItemStack;
 import com.hypixel.hytale.builtin.adventure.memories.component.PlayerMemories;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.ui.Anchor;
 import com.hypixel.hytale.server.core.ui.ItemGridSlot;
@@ -471,7 +472,12 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             commands.append("#PageHeaderActions", "Inventory/BackpackActions.ui");
             String[] ids = {"#TakeAllButton", "#PutAllButton", "#QuickStackButton", "#BackpackSortButton"};
             String[] actions = {"TakeAll", "PutAll", "QuickStack", "SortBackpack"};
+            // The keys are fixed in handleKeyField, so this does not show the ones bound in the game settings.
+            String[] tooltips = {"backpack_take_all", "backpack_put_all", "backpack_quick_stack", "sort_storage"};
+            String[] keys = {"Q", "E", "R", "T"};
             for (int index = 0; index < ids.length; index++) {
+                commands.set(ids[index] + ".TooltipText",
+                        Message.translation("server.custominventory.tooltip." + tooltips[index]).param("key", keys[index]));
                 events.addEventBinding(CustomUIEventBindingType.Activating, ids[index], headerEvent("BackpackHeader", actions[index]));
             }
         }
@@ -684,7 +690,6 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                             && !inventoryPanels.isDragging()) {
                         // The client only drops when the button that picked the item up is released. The item was placed
                         // with another one, and opening the page again is what takes it off the cursor.
-                        LOGGER.atInfo().log("[DragTest] ms=%s cursor cleared", System.currentTimeMillis());
                         carrying = false;
                         refocus(ref, store);
                         return;
@@ -752,10 +757,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         extraInfo.getValidationResults().logOrThrowValidatorExceptions(LOGGER);
         if (!"Content".equals(event.action)
                 || !(INVENTORY_PANELS.equals(event.pageId) || PLAYER_PANEL.equals(event.pageId))) return false;
-        boolean logged = event.contentAction != null;
-        if (logged) LOGGER.atInfo().log("[DragTest] ms=%s %s", System.currentTimeMillis(), rawData);
         handleDataEvent(ref, store, event);
-        if (logged) LOGGER.atInfo().log("[DragTest] after %s: carrying=%s dragging=%s pointer=%s", event.contentAction, carrying, inventoryPanels.isDragging(), inventoryPanels.pointerForLog());
         return true;
     }
 
@@ -849,8 +851,13 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     case (int) 't' -> {
                         if (repeat || dragging) return;
                         inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("Sort", "", null));
+                        backpackKey("SortBackpack");
                         requestRefresh();
                     }
+                    // The game's default keys for the same buttons on a chest.
+                    case (int) 'q' -> { if (!repeat && !dragging) backpackKey("TakeAll"); }
+                    case (int) 'e' -> { if (!repeat && !dragging) backpackKey("PutAll"); }
+                    case (int) 'r' -> { if (!repeat && !dragging) backpackKey("QuickStack"); }
                     case (int) 'z' -> { if (!repeat) toggleUtilityWheel(ref, store); }
                     default -> { }
                 }
@@ -871,6 +878,12 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             }
             default -> { }
         }
+    }
+
+    /** Does what the backpack header button does. Nothing happens while another page is shown. */
+    private void backpackKey(String action) {
+        if (!(activeContent instanceof BackpackInventoryContent) || activeRegistration != registry.getPageRegistration(pageId)) return;
+        activeContent.handleEvent(activeContext, new InventoryContentEvent(action, "", null));
     }
 
     /**
@@ -912,7 +925,6 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             var events = new UIEventBuilder();
             commands.clear(KEY_FIELD_HOST);
             mountKeyField(commands, events);
-            LOGGER.atInfo().log("[DragTest] ms=%s key field mounted again: %s", System.currentTimeMillis(), keyFieldMount);
             store.getComponent(ref, Player.getComponentType()).getPageManager().updateLegacyCustomPage(
                     new CustomPage(getClass().getName(), false, false, getLifetime(), commands.getCommands(), events.getEvents()));
         });
@@ -925,7 +937,6 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     public void smartMoveItem(Ref<EntityStore> ref, Store<EntityStore> store, SmartMoveItemStack packet) {
         if (dismissed || closing || !isActive(ref, store) || !remainInAdventure(ref, store) || packet == null) return;
-        LOGGER.atInfo().log("[DragTest] ms=%s quick move %s:%s", System.currentTimeMillis(), packet.fromSectionId, packet.fromSlotId);
         carrying = false;
         lastQuickMoveNanos = System.nanoTime();
         inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("QuickMove",

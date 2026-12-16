@@ -169,8 +169,6 @@ public final class NativeInventoryContent implements InventoryContent {
         return true;
     }
 
-    public String pointerForLog() { return pointerSection + ":" + pointerSlot + " item=" + isPointerOnItem(); }
-
     private void trackPointer(InventoryContentEvent event) {
         String action = event.action() == null ? "" : event.action();
         boolean wheel = action.startsWith("UtilityWheel");
