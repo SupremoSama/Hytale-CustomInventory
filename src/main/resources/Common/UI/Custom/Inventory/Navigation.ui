@@ -1,6 +1,7 @@
 $C = "../Common.ui";
 $T = "TooltipStyle.ui";
 $K = "InputBinding.ui";
+$Snd = "SoundStyle.ui";
 
 @NavigationLabelStyle = LabelStyle(HorizontalAlignment: Center, VerticalAlignment: Center, FontName: "Secondary", RenderBold: true, FontSize: 17, TextColor: #7c8b99, RenderUppercase: true);
 @NavigationSelectedLabelStyle = LabelStyle(...@NavigationLabelStyle, TextColor: #ffffff);
@@ -8,12 +9,10 @@ $K = "InputBinding.ui";
 @NavigationButtonStyle = ButtonStyle(
   Hovered: (Background: "Textures/NavigationItemHovered.png"),
   Pressed: (Background: (TexturePath: "Textures/NavigationItemHovered.png", Color: #ffffff(0.8))),
-  Sounds: $C.@ButtonSounds
+  Sounds: $Snd.@ButtonSounds
 );
-@NavigationSelectedButtonStyle = ButtonStyle(
-  ...@NavigationButtonStyle,
-  Default: (Background: "Textures/NavigationItemSelected.png")
-);
+// The selected tab has no background of its own: #NavigationSelectedMarker draws it, as in vanilla.
+@NavigationSelectedButtonStyle = @NavigationButtonStyle;
 
 @NavigationButton = Button {
   @Text = "";
@@ -22,37 +21,50 @@ $K = "InputBinding.ui";
   @LabelStyle = @NavigationLabelStyle;
   @ButtonStyle = @NavigationButtonStyle;
   @Disabled = false;
+  @TrailingSpace = 0;
 
   Anchor: (Height: 66, Top: 12);
   LayoutMode: CenterMiddle;
   Disabled: @Disabled;
   Style: @ButtonStyle;
   TextTooltipStyle: $T.@ButtonTextTooltipStyle;
+  // Spacing measured against vanilla 0.8.1 (GamePageNavigationButton.ui plus the client's ActionButton).
   Group {
-    Anchor: (Height: 28);
-    Padding: (Horizontal: 23);
+    Anchor: (Height: 28, Top: 6);
+    Padding: (Left: 28, Right: 23);
     LayoutMode: Left;
     HitTestVisible: false;
     Label #Name { Style: @LabelStyle; Text: @Text; }
 
     Group #BindingGroup {
       Visible: @HasBinding;
-      Anchor: (Left: 10, Height: 28);
+      Anchor: (Left: 15, Height: 28);
       LayoutMode: Left;
       $K.@KeyChip #Binding {
         @Text = @Binding;
         Anchor: (Height: 28, MinWidth: 32);
       }
     }
+    Group { Anchor: (Width: @TrailingSpace); }
   }
 };
 
 Group #InventoryNavigation {
   Anchor: (Height: 110, Top: 0, Left: -74, Right: -74);
+  HitTestVisible: true;
   Background: (TexturePath: "Textures/NavigationBackground.png", HorizontalBorder: 74, Color: #ffffff(0.95));
   Padding: (Bottom: 15);
   Group {
     Padding: (Horizontal: 74);
+    // Vanilla's fixed 212x66 #SelectedMarker. It sits in a group as wide as #NavigationButtons so both are
+    // centred the same way; Left -16 puts its arrow where vanilla draws it under "Inventory".
+    Group {
+      Anchor: (Width: 1611);
+      Group #NavigationSelectedMarker {
+        Background: "Textures/NavigationItemSelected.png";
+        Anchor: (Width: 212, Height: 66, Top: 12, Left: -16);
+      }
+    }
     Group #NavigationButtons {
       Anchor: (Width: 1611);
       LayoutMode: Left;
@@ -70,6 +82,7 @@ Group #InventoryNavigation {
       @NavigationButton #NavigationChaptersButton {
         @Text = %client.gamePageNavigation.buttons.Chapters;
         @HasBinding = false;
+        @TrailingSpace = 7;
       }
       @NavigationButton #NavigationCreativeButton {
         @Text = %client.gamePageNavigation.buttons.ContentCreation;

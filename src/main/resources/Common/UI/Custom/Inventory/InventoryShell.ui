@@ -2,7 +2,7 @@ $C = "../Common.ui";
 
 @PanelTitleStyle = LabelStyle(FontSize: 15, RenderBold: true, RenderUppercase: true, TextColor: #b4c8c9, FontName: "Secondary", LetterSpacing: 0, HorizontalAlignment: Start, VerticalAlignment: Center, ShrinkTextToFit: true, MinShrinkTextToFitFontSize: 11);
 @MemoriesPanelTitleStyle = LabelStyle(...@PanelTitleStyle, FontName: "Default", LetterSpacing: 0.5);
-@CraftingContentPadding = Padding(Full: 12);
+@CraftingContentPadding = Padding(Full: 17);
 @BackpackContentPadding = Padding(Full: 15);
 @ScrollableBackpackContentPadding = Padding(Full: 15, Right: 4);
 @MemoriesContentPadding = Padding(Full: 0);
@@ -26,9 +26,11 @@ Group #InventoryBackdrop {
 }
 
 Group #InventoryShell {
-  Anchor: (Width: 1721, Top: 0, Bottom: 20);
+  Anchor: (Width: 1831, Top: 0, Bottom: 20);
   LayoutMode: Left;
 
+  // Vanilla width 1611 plus 110 on each side: the gear column on the left and a matching gap on the
+  // right keep the vanilla panels centred. The gear stays inside the shell, which it needs for clicks.
   Group #ExtraEquipmentHost { Anchor: (Width: 110, Height: 362, Top: 231); }
   Group #PlayerPanelHost {
     Anchor: (Width: 410, Height: 720, Top: 180);
@@ -55,7 +57,7 @@ Group #InventoryShell {
     Group #InventoryPanelHost { Anchor: (Height: 452, Top: 8); LayoutMode: Top; }
   }
   Group #AuxiliaryRegion {
-    Anchor: (Width: 410);
+    Anchor: (Width: 410, Right: 110);
     Group #AuxiliaryHost { Anchor: (Left: 0, Right: 0, Top: 180); LayoutMode: Top; }
     Group #AuxiliaryExtensions { Anchor: (Left: 0, Right: 0, Top: 180); }
   }

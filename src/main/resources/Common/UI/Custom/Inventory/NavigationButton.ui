@@ -1,7 +1,8 @@
 $C = "../Common.ui";
 $T = "TooltipStyle.ui";
-@DefaultStyle = ButtonStyle(Default: (Background: "Textures/CharacterPanelButton.png"), Sounds: $C.@ButtonSounds);
-@ActiveStyle = ButtonStyle(Default: (Background: "Textures/CharacterPanelButtonActive.png"), Sounds: $C.@ButtonSounds);
+$Snd = "SoundStyle.ui";
+@DefaultStyle = ButtonStyle(Default: (Background: "Textures/CharacterPanelButton.png"), Sounds: $Snd.@ButtonSounds);
+@ActiveStyle = ButtonStyle(Default: (Background: "Textures/CharacterPanelButtonActive.png"), Sounds: $Snd.@ButtonSounds);
 
 Group {
   Anchor: (Width: 70, Height: 70);

@@ -1,5 +1,6 @@
 package com.supremosan.custominventory.inventory;
 
+import com.hypixel.hytale.builtin.adventure.memories.MemoriesGameplayConfig;
 import com.hypixel.hytale.builtin.adventure.memories.MemoriesPlugin;
 import com.hypixel.hytale.builtin.crafting.component.CraftingManager;
 import com.hypixel.hytale.event.EventRegistration;
@@ -23,6 +24,8 @@ import com.supremosan.custominventory.api.InventoryContent;
 import com.supremosan.custominventory.api.InventoryContentEvent;
 import com.supremosan.custominventory.api.InventoryContext;
 import com.supremosan.custominventory.api.InventoryEventBindings;
+import com.supremosan.custominventory.ui.InventoryText;
+import com.supremosan.custominventory.ui.PreviewWarmup;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -38,6 +41,9 @@ import java.util.function.ToIntFunction;
 
 public final class PocketCraftingContent implements InventoryContent {
     private static final String DOCUMENT = "Inventory/Crafting/PocketCrafting.ui";
+    private static final String PREVIEW_DOCUMENT = "Inventory/Crafting/RecipePreview.ui";
+    /** Whether RecipePreview.ui is on the page; see PreviewWarmup. */
+    private boolean previewAttached;
     private final Map<ItemContainer, EventRegistration> listeners = new IdentityHashMap<>();
     private final Map<String, CraftingRecipe> displayedRecipes = new LinkedHashMap<>();
     private List<String> displayedRecipeIds = List.of();
@@ -107,8 +113,15 @@ public final class PocketCraftingContent implements InventoryContent {
     }
 
     private void render(InventoryContext context, UICommandBuilder commands, InventoryEventBindings bindings, String selector, boolean mount) {
-        if (mount) commands.append(selector, DOCUMENT);
+        if (mount) {
+            commands.append(selector, DOCUMENT);
+            previewAttached = false;
+        }
         String root = selector + " #PocketCrafting";
+        if (!previewAttached && PreviewWarmup.ready(context.playerRef())) {
+            commands.append(root + " #RecipePreviewHost", PREVIEW_DOCUMENT);
+            previewAttached = true;
+        }
         if (!validContext(context)) return;
         var player = context.store().getComponent(context.ref(), Player.getComponentType());
         if (player == null) return;
@@ -127,13 +140,17 @@ public final class PocketCraftingContent implements InventoryContent {
         var manager = context.store().getComponent(context.ref(), CraftingManager.getComponentType());
         boolean backendReady = manager != null && !manager.hasBenchSet() && !InventoryOperations.locked(context.ref(), context.store());
         var slots = new ItemGridSlot[recipes.size()];
+        var memoriesConfig = MemoriesGameplayConfig.get(context.store().getExternalData().getWorld().getGameplayConfig());
+        int[] memoriesPerLevel = memoriesConfig == null ? null : memoriesConfig.getMemoriesAmountPerLevel();
+        String language = context.playerRef().getLanguage();
         for (int index = 0; index < recipes.size(); index++) {
             var recipe = recipes.get(index);
             boolean memory = memoryUnlocked(recipe, memories);
             boolean known = knownRecipe(recipe, knownRecipes);
             slots[index] = recipeSlot(recipe, memory, known,
                     backendReady && memory && known && maxCraftable(recipe, inventory, creative) > 0,
-                    recipe.getId().equals(selectedRecipeId));
+                    recipe.getId().equals(selectedRecipeId),
+                    lockedRecipeName(memory, recipe.getRequiredMemoriesLevel(), memoriesPerLevel, language));
         }
         commands.set(root + " #RecipeGrid.Slots", slots);
         if (mount) {
@@ -145,7 +162,7 @@ public final class PocketCraftingContent implements InventoryContent {
         commands.set(root + " #NoRecipes.Visible", selected == null);
         if (selected == null) return;
         String itemId = selected.getPrimaryOutput().getItemId();
-        commands.set(root + " #RecipePreview.ItemId", itemId);
+        if (previewAttached) commands.set(root + " #RecipePreview.ItemId", itemId);
         var item = Item.getAssetMap().getAsset(itemId);
         if (item != null) commands.set(root + " #RecipeName.TextSpans", item.getTranslationMessage());
         else commands.set(root + " #RecipeName.Text", readable(itemId));
@@ -188,7 +205,7 @@ public final class PocketCraftingContent implements InventoryContent {
     }
 
     static ItemGridSlot recipeSlot(CraftingRecipe recipe, boolean memory, boolean known,
-                                   boolean craftable, boolean selected) {
+                                   boolean craftable, boolean selected, String lockedName) {
         var slot = new ItemGridSlot();
         slot.setActivatable(memory && known);
         slot.setSkipItemQualityBackground(!memory || !known);
@@ -198,10 +215,10 @@ public final class PocketCraftingContent implements InventoryContent {
             slot.setItemUncraftable(!craftable);
         } else if (!memory) {
             slot.setIcon(Value.ref(DOCUMENT, "SlotMemoryLockedItemIcon"));
-            slot.setName("Requires world memories level " + recipe.getRequiredMemoriesLevel());
+            slot.setName(lockedName);
         } else {
             slot.setIcon(Value.ref(DOCUMENT, "SlotUnknownItemIcon"));
-            slot.setName("Unknown recipe");
+            slot.setName(lockedName);
         }
         if (selected) {
             slot.setBackground(Value.ref(DOCUMENT, "SlotSelectedBackground"));
@@ -315,6 +332,19 @@ public final class PocketCraftingContent implements InventoryContent {
     private static boolean validContext(InventoryContext context) {
         return context != null && context.ref() != null && context.store() != null && context.playerRef() != null && context.ref().isValid()
                 && context.ref().getStore() == context.store() && context.playerRef().getReference() == context.ref();
+    }
+
+    /** The vanilla tooltip of a locked recipe slot, or null for an unlocked one. */
+    static String lockedRecipeName(boolean memory, int requiredLevel, int[] memoriesPerLevel, String language) {
+        if (memory) return InventoryText.get(language, "crafting.unknown_recipe");
+        return InventoryText.get(language, "crafting.memories_required", memoriesForLevel(requiredLevel, memoriesPerLevel));
+    }
+
+    /** MemoriesPlugin reaches level L once memoriesPerLevel[L - 2] memories are recorded. */
+    static int memoriesForLevel(int level, int[] memoriesPerLevel) {
+        int index = level - 2;
+        if (memoriesPerLevel == null || index < 0 || index >= memoriesPerLevel.length) return level;
+        return memoriesPerLevel[index];
     }
 
     static boolean memoryUnlocked(CraftingRecipe recipe, int level) { return recipe.getRequiredMemoriesLevel() <= 1 || level >= recipe.getRequiredMemoriesLevel(); }

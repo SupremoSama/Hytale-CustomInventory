@@ -79,6 +79,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private final Consumer<InventoryShellPage> dismissedCallback;
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private final AtomicBoolean panelRefreshQueued = new AtomicBoolean();
+    /** Whether CharacterPreview.ui is on the page; see PreviewWarmup. */
+    private boolean characterPreviewAttached;
     private ScheduledFuture<?> panelRefresh;
     private InventoryPageDefinition activeDefinition;
     private InventoryRegistry.Entry<InventoryPageDefinition> activeRegistration;
@@ -88,6 +90,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private InventoryContent activeContent;
     private volatile InventoryContext activeContext;
     private String pageId = DEFAULT_PAGE;
+    /** The page each player last had selected, so the inventory reopens on it. */
+    private static final Map<UUID, String> LAST_PAGE = new java.util.concurrent.ConcurrentHashMap<>();
     private String sessionId;
 
     private String contentSessionId;
@@ -112,14 +116,32 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         this.hostedView = hostedView;
         this.viewExtension = viewExtension;
         if (hostedView != null) pageId = hostedView.id();
+        else pageId = LAST_PAGE.getOrDefault(playerRef.getUuid(), DEFAULT_PAGE);
+    }
+
+    public static void forget(UUID player) {
+        LAST_PAGE.remove(player);
     }
 
     @Override
     public void build(Ref<EntityStore> ref, UICommandBuilder commands,
                       UIEventBuilder events, Store<EntityStore> store) {
         activeContext = createContext(ref, store);
+        long previewToken = PreviewWarmup.hold(playerRef);
         render(commands, events, true);
         startPanelRefresh();
+        releasePreviews(previewToken);
+    }
+
+    private void releasePreviews(long token) {
+        Runnable release = () -> {
+            if (!dismissed && PreviewWarmup.release(playerRef, token)) requestRefresh();
+        };
+        try {
+            CustomInventoryPlugin.get().getTaskRegistry().schedule(release, PreviewWarmup.DELAY_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            PreviewWarmup.release(playerRef, token);
+        }
     }
 
     public void refocus(Ref<EntityStore> ref, Store<EntityStore> store) {
@@ -160,6 +182,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     "Inventory page factory returned null: " + selected.id());
         }
         pageId = selected == null ? null : selected.id();
+        if (hostedView == null && pageId != null) LAST_PAGE.put(playerRef.getUuid(), pageId);
         boolean keepBackpackBody = !initial && !pageChanged && activeContent instanceof BackpackInventoryContent;
         sessionId = pageInstanceId + ":" + (++revision);
         var buttons = hostedView == null ? registry.buttonsSnapshot() : java.util.List.<InventoryButtonDefinition>of();
@@ -180,12 +203,18 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             commands.append("Inventory/InputHints.ui");
             commands.append("#PlayerPanelHost", "Inventory/PlayerPanel.ui");
             commands.append("#InventoryPanelHost", "Inventory/InventoryPanel.ui");
+            characterPreviewAttached = false;
         } else {
             if (pageChanged) commands.clear("#ContentHost");
             if (hostedView == null && remountNavigation) {
                 commands.clear("#Navigation");
                 commands.clear("#ExtensionButtons");
             }
+        }
+
+        if (!characterPreviewAttached && PreviewWarmup.ready(playerRef)) {
+            commands.append("#PlayerPanelHost #CharacterPreviewHost", "Inventory/CharacterPreview.ui");
+            characterPreviewAttached = true;
         }
 
         if (initial) {
@@ -373,8 +402,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         boolean crafting = activeContent instanceof PocketCraftingContent;
         int capacity = backpack ? backpackCapacity(activeContext) : 0;
         applyContentLayout(commands, backpack, memories, capacity);
-        commands.set("#PageTitle.Text", crafting ? localized("Pocket crafting", "Fabricação de bolso")
-                : memories ? localized("Collected memories", "Memórias coletadas")
+        commands.set("#PageTitle.Text", crafting ? text("title.pocket_crafting")
+                : memories ? text("title.memories")
                 : backpack ? "" : selected == null ? "" : selected.title());
         if (crafting) {
             var content = (PocketCraftingContent) activeContent;
@@ -395,14 +424,13 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             String[] actions = {"TakeAll", "PutAll", "QuickStack", "SortBackpack"};
             for (int index = 0; index < ids.length; index++) {
                 events.addEventBinding(CustomUIEventBindingType.Activating, ids[index], headerEvent("BackpackHeader", actions[index]));
-                commands.set(ids[index] + ".TooltipText", InventoryTooltips.containerAction(actions[index]));
             }
         }
     }
 
     static void applyCharacterTabLayout(UICommandBuilder commands, int entries) {
         var anchor = new Anchor();
-        anchor.setLeft(Value.of(302));
+        anchor.setLeft(Value.of(303));
         anchor.setTop(Value.of(98));
         anchor.setWidth(Value.of(72));
         anchor.setHeight(Value.of(Math.max(212, entries * 67 + 11)));
@@ -444,12 +472,10 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private void renderTab(UICommandBuilder commands, String selector, String id, String title, boolean selected) {
         String icon = DEFAULT_PAGE.equals(id) ? "PocketCrafting" : MEMORIES_PAGE.equals(id) ? "Memories"
                 : BACKPACK_PAGE.equals(id) ? "Backpack" : "Recipes";
-        boolean locked = MEMORIES_PAGE.equals(id) && memoryCapacity(activeContext) == 0
-                || BACKPACK_PAGE.equals(id) && backpackCapacity(activeContext) == 0;
-        commands.set(selector + ".Disabled", locked);
-        commands.set(selector + ".TooltipText", DEFAULT_PAGE.equals(id) ? localized("Pocket crafting", "Fabricação de bolso")
-                : MEMORIES_PAGE.equals(id) ? localized("Collected memories", "Memórias coletadas")
-                : BACKPACK_PAGE.equals(id) ? localized("Backpack", "Mochila") : title);
+        boolean locked = pageLocked(id);
+        commands.set(selector + ".TooltipText", DEFAULT_PAGE.equals(id) ? text("tab.pocket_crafting")
+                : MEMORIES_PAGE.equals(id) ? text(locked ? "tab.memories_locked" : "tab.memories")
+                : BACKPACK_PAGE.equals(id) ? text(locked ? "tab.backpack_locked" : "tab.backpack") : title);
         commands.setObject(selector + " #IconInactive.Background", new PatchStyle(Value.of(tabIconPath(icon, locked ? "Locked" : ""))));
         commands.setObject(selector + " #IconActive.Background", new PatchStyle(Value.of(tabIconPath(icon, "Active"))));
         int size = "Backpack".equals(icon) ? 50 : 48;
@@ -468,14 +494,19 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     private static Anchor tabAnchor(int index) {
         var anchor = new Anchor();
-        anchor.setLeft(Value.of(0)); anchor.setTop(Value.of(4 + index * 67));
+        anchor.setLeft(Value.of(1)); anchor.setTop(Value.of(4 + index * 67));
         anchor.setWidth(Value.of(70)); anchor.setHeight(Value.of(70));
         return anchor;
     }
 
-    private String localized(String english, String portuguese) {
-        String language = playerRef.getLanguage();
-        return language != null && language.toLowerCase(java.util.Locale.ROOT).startsWith("pt") ? portuguese : english;
+    private String text(String key) {
+        return InventoryText.get(playerRef.getLanguage(), key);
+    }
+
+    /** Locked tabs stay enabled, as in vanilla: they show their tooltip and ignore clicks. */
+    private boolean pageLocked(String id) {
+        return MEMORIES_PAGE.equals(id) && memoryCapacity(activeContext) == 0
+                || BACKPACK_PAGE.equals(id) && backpackCapacity(activeContext) == 0;
     }
 
     private static int memoryCapacity(InventoryContext context) {
@@ -549,7 +580,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             }
             case "Navigate" -> {
                 var mounted = mountedPages.get(event.target);
-                if (mounted != null && mounted == registry.getPageRegistration(event.target)) {
+                if (mounted != null && mounted == registry.getPageRegistration(event.target) && !pageLocked(event.target)) {
                     pageId = event.target;
                     requestRefresh();
                 }

@@ -104,6 +104,8 @@ public final class CustomInventoryPlugin extends JavaPlugin {
                 event -> packetBridge.utilityWheelHotkey(event.getPlayerRefComponent()));
         getEventRegistry().registerGlobal(PlayerDisconnectEvent.class, event -> {
             PlayerModelRenderer.onPlayerLeave(event.getPlayerRef().getUuid());
+            InventoryShellPage.forget(event.getPlayerRef().getUuid());
+            com.supremosan.custominventory.ui.player.PlayerInventoryPanel.forget(event.getPlayerRef().getUuid());
             packetBridge.disconnect(event.getPlayerRef());
             for (var page : sessions) if (page.belongsTo(event.getPlayerRef())) page.closeForShutdown();
         });

@@ -1,0 +1,4 @@
+CharacterPreviewComponent #CharacterPreview {
+  Anchor: (Full: 0);
+  Padding: (Left: 78, Right: 78);
+}

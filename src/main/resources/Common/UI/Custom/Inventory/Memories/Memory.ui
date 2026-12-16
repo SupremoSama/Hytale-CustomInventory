@@ -1,10 +1,11 @@
 $C = "../../Common.ui";
+$T = "../TooltipStyle.ui";
 
 Group {
   Padding: (Full: 8);
   Group #MemoryContent {
     Anchor: (Width: 140, Height: 140);
-    TextTooltipStyle: $C.@DefaultTextTooltipStyle;
+    TextTooltipStyle: $T.@ButtonTextTooltipStyle;
     Group #TileDefaultBackground { Background: (TexturePath: "Tiles/TileDefault.png", Border: 8); Anchor: (Width: 140, Height: 140); Visible: false; }
     Group #TileEmptyBackground { Background: (TexturePath: "Tiles/TileEmpty.png", Border: 8); Anchor: (Width: 140, Height: 140); }
     Group { LayoutMode: Middle;

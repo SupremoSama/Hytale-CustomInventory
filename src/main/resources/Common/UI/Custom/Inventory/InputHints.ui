@@ -1,10 +1,11 @@
 $C = "../Common.ui";
 $K = "InputBinding.ui";
 $T = "TooltipStyle.ui";
+$Snd = "SoundStyle.ui";
 
 @HelpLabelStyle = LabelStyle(VerticalAlignment: Center, FontSize: 15, RenderBold: true, TextColor: #ffffff(0.8));
 @HelpDisabledLabelStyle = LabelStyle(...@HelpLabelStyle, TextColor: #ffffff(0.4));
-@HelpButtonStyle = ButtonStyle(Sounds: $C.@ButtonSounds);
+@HelpButtonStyle = ButtonStyle(Sounds: $Snd.@ButtonSounds);
 
 @HelpHint = Group {
   @Text = "";

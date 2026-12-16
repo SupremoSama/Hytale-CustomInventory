@@ -1,26 +1,29 @@
 $C = "../../Common.ui";
 $G = "../InventoryGridStyle.ui";
 $T = "../TooltipStyle.ui";
+$S = "../../Sounds.ui";
+$Snd = "../SoundStyle.ui";
 
 @SlotSelectedBackground = PatchStyle(TexturePath: "Textures/SlotHighlight.png");
 @SlotSelectedOverlay = PatchStyle(TexturePath: "Textures/ItemSlotSelected.png");
 @SlotMemoryLockedItemIcon = PatchStyle(TexturePath: "Textures/SlotIconMemoryLocked.png");
 @SlotUnknownItemIcon = PatchStyle(TexturePath: "Textures/SlotIconUnknownRecipe.png");
-@RecipeGridStyle = ItemGridStyle(...$G.@InventoryGridStyle, SlotSpacing: 4, SlotSize: 72);
+@RecipeGridStyle = ItemGridStyle(...$G.@InventoryGridStyle, SlotSpacing: 4, SlotSize: 72,
+  ItemStackActivateSound: (SoundPath: $S.@ButtonsLightActivate, Volume: 4, MinPitch: -0.2, MaxPitch: 0.2));
 @ButtonLabel = LabelStyle(FontSize: 17, TextColor: #bfcdd5, RenderBold: true, RenderUppercase: true, HorizontalAlignment: Center, ShrinkTextToFit: true, MinShrinkTextToFitFontSize: 12, VerticalAlignment: Center);
 @CraftStyle = TextButtonStyle(
   Default: (Background: (TexturePath: "Textures/Primary.png", VerticalBorder: 12, HorizontalBorder: 80), LabelStyle: @ButtonLabel),
   Hovered: (Background: (TexturePath: "Textures/Primary_Hovered.png", VerticalBorder: 12, HorizontalBorder: 80), LabelStyle: @ButtonLabel),
   Pressed: (Background: (TexturePath: "Textures/Primary_Pressed.png", VerticalBorder: 12, HorizontalBorder: 80), LabelStyle: @ButtonLabel),
   Disabled: (Background: (TexturePath: "Textures/Disabled.png", VerticalBorder: 12, HorizontalBorder: 80), LabelStyle: (...@ButtonLabel, TextColor: #797b7c)),
-  Sounds: $C.@ButtonSounds
+  Sounds: $Snd.@ButtonSounds
 );
 @SmallCraftStyle = TextButtonStyle(
   Default: (Background: (TexturePath: "Textures/Secondary.png", Border: 12), LabelStyle: (...@ButtonLabel, FontSize: 14, TextColor: #bdcbd3)),
   Hovered: (Background: (TexturePath: "Textures/Secondary_Hovered.png", Border: 12), LabelStyle: (...@ButtonLabel, FontSize: 14, TextColor: #bdcbd3)),
   Pressed: (Background: (TexturePath: "Textures/Secondary_Pressed.png", Border: 12), LabelStyle: (...@ButtonLabel, FontSize: 14, TextColor: #bdcbd3)),
   Disabled: (Background: (TexturePath: "Textures/Disabled.png", Border: 12), LabelStyle: (...@ButtonLabel, FontSize: 14, TextColor: #797b7c)),
-  Sounds: $C.@ButtonSounds
+  Sounds: $Snd.@ButtonSounds
 );
 
 Group #PocketCrafting {
@@ -69,19 +72,20 @@ Group #PocketCrafting {
             Group {
               Anchor: (Height: 187, Bottom: 20, Top: 5);
               Group { Anchor: (Height: 223, Top: -20); Background: "Textures/EnergeticFlowEffectBlue.png"; }
-              ItemPreviewComponent #RecipePreview { Anchor: (Width: 196); ItemScale: 0.7; }
+              Group #RecipePreviewHost { Anchor: (Width: 196); }
               Group #ProgressBarContainer {
                 Anchor: (Height: 4, Bottom: -11);
                 Background: "../../Common/ProgressBar.png";
                 ProgressBar #ProgressBar { BarTexturePath: "../../Common/ProgressBarFill.png"; EffectTexturePath: "Textures/ProgressBarEffect.png"; EffectWidth: 53; EffectHeight: 30; EffectOffset: 38; }
               }
             }
-            TextButton #Craft1Button { Anchor: (Height: 44); Text: %client.inventory.crafting.button.craft1; Style: @CraftStyle; }
+            TextButton #Craft1Button { Anchor: (Height: 44); Padding: (Horizontal: 24); Text: %client.inventory.crafting.button.craft1; Style: @CraftStyle; }
             Group {
               LayoutMode: Left;
               Anchor: (Top: 8, Height: 32);
               TextButton #Craft10Button {
                 FlexWeight: 1;
+                Padding: (Horizontal: 16);
                 Text: %client.inventory.crafting.button.craft10;
                 TooltipText: %client.inventory.crafting.button.craft10.tooltip;
                 TextTooltipStyle: $T.@ButtonTextTooltipStyle;
@@ -90,6 +94,7 @@ Group #PocketCrafting {
               Group { Anchor: (Width: 5); }
               TextButton #CraftAllButton {
                 FlexWeight: 1;
+                Padding: (Horizontal: 16);
                 Text: %client.inventory.crafting.button.craftAll;
                 TooltipText: %client.inventory.crafting.button.craftAll.tooltip;
                 TextTooltipStyle: $T.@ButtonTextTooltipStyle;

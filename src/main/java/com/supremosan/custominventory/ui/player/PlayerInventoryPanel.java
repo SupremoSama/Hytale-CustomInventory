@@ -24,7 +24,10 @@ import com.supremosan.custominventory.ui.InventoryText;
 
 import java.text.MessageFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class PlayerInventoryPanel {
     public static final String TOGGLE_ARMOR_VISIBILITY = "ToggleArmorVisibility";
@@ -36,11 +39,21 @@ public final class PlayerInventoryPanel {
     private final UtilitySlotSelector utilitySelector = new UtilitySlotSelector();
     private Snapshot snapshot;
     private String snapshotHost;
+    /** Whether each player last left the gear column open, kept for the next time the inventory opens. */
+    private static final Map<UUID, Boolean> EQUIPMENT_OPEN = new ConcurrentHashMap<>();
     private boolean equipmentVisible = false;
+    /** The gear column state last sent to the client, so the periodic refresh doesn't resend it. */
+    private String sentEquipmentState;
+
+    public static void forget(UUID player) {
+        EQUIPMENT_OPEN.remove(player);
+    }
 
     public void build(InventoryContext context, UICommandBuilder commands,
                       InventoryEventBindings events, InventoryEventBindings equipmentEvents, String hostSelector) {
         com.supremosan.custominventory.api.ExtraEquipment.ensure(context.ref(), context.store());
+        equipmentVisible = EQUIPMENT_OPEN.getOrDefault(context.playerRef().getUuid(), false);
+        sentEquipmentState = null;
         commands.append("#ExtraEquipmentHost", "Inventory/ExtraEquipment.ui");
         equipmentEvents.bind(CustomUIEventBindingType.Activating, "#ExtraEquipmentToggle", "ToggleExtraEquipment", "", false);
         for (short slot = 0; slot < ExtraEquipment.SLOT_COUNT; slot++) {
@@ -58,14 +71,19 @@ public final class PlayerInventoryPanel {
     }
 
     public void refresh(InventoryContext context, UICommandBuilder commands, String hostSelector) {
-        commands.set("#ExtraEquipmentPanel.Visible", equipmentVisible);
-        commands.set(EQUIPMENT_HOST + " #ExtraEquipmentEyes.Visible", equipmentVisible);
-        commands.setObject("#ExtraEquipmentToggle.Anchor", extraEquipmentToggleAnchor(equipmentVisible));
-        commands.set("#ExtraEquipmentToggle #TabBackground.Visible", !equipmentVisible);
-        commands.set("#ExtraEquipmentToggle #CollapseIcon.Visible", equipmentVisible);
-        commands.set("#ExtraEquipmentToggle #ExpandIcon.Visible", !equipmentVisible);
-        commands.set("#ExtraEquipmentToggle.TooltipText", InventoryText.get(context.playerRef().getLanguage(),
-                equipmentVisible ? "extraequipment.hide" : "extraequipment.show"));
+        String language = context.playerRef().getLanguage();
+        String equipmentState = equipmentVisible + ":" + language;
+        if (!equipmentState.equals(sentEquipmentState)) {
+            commands.set("#ExtraEquipmentPanel.Visible", equipmentVisible);
+            commands.set(EQUIPMENT_HOST + " #ExtraEquipmentEyes.Visible", equipmentVisible);
+            commands.setObject("#ExtraEquipmentToggle.Anchor", extraEquipmentToggleAnchor(equipmentVisible));
+            commands.set("#ExtraEquipmentToggle #TabBackground.Visible", !equipmentVisible);
+            commands.set("#ExtraEquipmentToggle #CollapseIcon.Visible", equipmentVisible);
+            commands.set("#ExtraEquipmentToggle #ExpandIcon.Visible", !equipmentVisible);
+            commands.set("#ExtraEquipmentToggle.TooltipText", InventoryText.get(language,
+                    equipmentVisible ? "extraequipment.hide" : "extraequipment.show"));
+            sentEquipmentState = equipmentState;
+        }
         utilitySelector.refresh(context, commands, hostSelector);
         var next = readSnapshot(context);
         if (Objects.equals(snapshotHost, hostSelector) && next.equals(snapshot)) return;
@@ -96,6 +114,7 @@ public final class PlayerInventoryPanel {
     public boolean handleEvent(InventoryContext context, InventoryContentEvent event) {
         if ("ToggleExtraEquipment".equals(event.action())) {
             equipmentVisible = !equipmentVisible;
+            EQUIPMENT_OPEN.put(context.playerRef().getUuid(), equipmentVisible);
             context.requestRefresh();
             return true;
         }
@@ -174,13 +193,6 @@ public final class PlayerInventoryPanel {
             commands.set(mount + ".Disabled", !allowed);
             commands.set(mount + " #Visible.Visible", !hidden);
             commands.set(mount + " #Hidden.Visible", hidden);
-            String label = text(context, slot.translationKey(), slot.englishLabel(), slot.portugueseLabel());
-            String visibility = !allowed ? "locked" : hidden ? "hidden" : "visible";
-            String english = !allowed ? "{0}: visibility is locked by this world."
-                    : hidden ? "{0}: hidden. Click to show." : "{0}: visible. Click to hide.";
-            String portuguese = !allowed ? "{0}: a visibilidade está bloqueada neste mundo."
-                    : hidden ? "{0}: oculto. Clique para mostrar." : "{0}: visível. Clique para ocultar.";
-            commands.set(mount + ".TooltipText", MessageFormat.format(text(context, "armor_" + visibility, english, portuguese), label));
         }
     }
 

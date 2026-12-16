@@ -235,10 +235,12 @@ public final class NativeInventoryContent implements InventoryContent {
         commands.set(selector + " #InventoryPanelHost #InventoryStatus.Text",
                 status.isBlank() ? "" : InventoryText.get(context.playerRef().getLanguage(), status));
         commands.set(selector + " #InventoryPanelHost #InventoryStatus.Visible", !status.isBlank());
-        commands.set(selector + " #InventoryPanelHost #InventorySortButton.TooltipText", InventoryTooltips.sort());
         if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventorySortButton", "Sort", "", false);
         commands.set(selector + " #InventoryPanelHost #InventoryDropAllButton.TooltipText", InventoryText.get(context.playerRef().getLanguage(), "tooltip.drop_all"));
         if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventoryDropAllButton", "DropAll", "", false);
+        commands.set(selector + " #InventoryPanelHost #InventoryAutoRefillButton.TooltipText",
+                AutoRefillHotbar.tooltip(AutoRefillHotbar.enabled(context)));
+        if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventoryAutoRefillButton", "ToggleAutoRefill", "", false);
         if (events != null) UtilitySlotSelector.bindInventoryEvents(events);
         reconcileRemovals();
         refreshDropAction(context, commands);
@@ -418,6 +420,21 @@ public final class NativeInventoryContent implements InventoryContent {
                 sourceSection = NativeInventorySection.parse(event.payload());
             }
             if (sourceSection != null && !InventoryOperations.locked(context.ref(), context.store())) {
+                var origin = dragOrigin;
+                if (origin != null && !rightDragSession) {
+                    // Shift held with the button down: the client sends a quick move for each slot it passes but
+                    // took the press on the first slot as a pick-up. Move that slot too and drop the pick-up,
+                    // as vanilla does.
+                    if (origin.section() != sourceSection || origin.slot() != event.slotIndex()) {
+                        quickMove(context, origin.section(), origin.slot());
+                    }
+                    selection = null;
+                    dragOrigin = null;
+                    shiftSourceGesture = false;
+                    dragOrigins.clear();
+                    hoveredSelection = null;
+                    endSweep();
+                }
                 quickMove(context, sourceSection, event.slotIndex());
             }
             return;
@@ -486,6 +503,11 @@ public final class NativeInventoryContent implements InventoryContent {
         }
         if ("DropAll".equals(event.action())) {
             dropAllOfType(context);
+            return;
+        }
+        if ("ToggleAutoRefill".equals(event.action())) {
+            AutoRefillHotbar.toggle(context);
+            context.requestRefresh();
             return;
         }
         if ("Sort".equals(event.action())) {

@@ -12,7 +12,7 @@ $G = "../InventoryGridStyle.ui";
 );
 
 Group {
-  Anchor: (Height: 72, Left: 0, Bottom: 8);
+  Anchor: (Height: 72, Left: 0);
   LayoutMode: Left;
   Group #SlotBackground {
     Anchor: (Height: 72, Width: 72);

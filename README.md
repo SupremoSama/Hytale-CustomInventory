@@ -80,4 +80,14 @@ Interested in contributing or building on top of the project?
 
 GitHub: [SupremoSama/Hytale-CustomInventory](https://github.com/SupremoSama/Hytale-CustomInventory)
 
+### Keeping up with vanilla UI changes
+
+`tools/Compare-VanillaUi.ps1` keeps a snapshot of the vanilla inventory UI files from your local game install, in `.vanilla-ui/` (ignored by git). After a game update, it lists what changed: new or removed element ids, textures that the mod also ships, shared styles the mod imports, and language keys.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\Compare-VanillaUi.ps1
+```
+
+The first run saves the baseline. Add `-ShowDiff` to see line diffs, and `-Update` to accept the new files as the next baseline. Use `-GameDir` if the game is not installed in the default location.
+
 Custom Inventory Team

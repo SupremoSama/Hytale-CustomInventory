@@ -1,0 +1,4 @@
+ItemPreviewComponent #RecipePreview {
+  Anchor: (Full: 0);
+  ItemScale: 0.7;
+}

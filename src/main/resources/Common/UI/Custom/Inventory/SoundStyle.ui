@@ -1,0 +1,12 @@
+$S = "../Sounds.ui";
+
+// Client Interface/Sounds.ui values; the server-side copy of @ButtonsLight is louder.
+@ButtonSounds = (
+  Activate: (SoundPath: $S.@ButtonsLightActivate, MinPitch: -0.2, MaxPitch: 0.2, Volume: 2),
+  MouseHover: (SoundPath: $S.@ButtonsLightHover, Volume: 6)
+);
+@ButtonsSmall = (
+  Activate: (SoundPath: $S.@Tick, Volume: 6),
+  MouseHover: (SoundPath: $S.@ButtonsLightHover, Volume: 6)
+);
+@Shuffle = $S.@Shuffle;

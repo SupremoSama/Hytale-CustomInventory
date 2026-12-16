@@ -1,6 +1,7 @@
 $C = "../Common.ui";
 $G = "InventoryGridStyle.ui";
 $T = "TooltipStyle.ui";
+$Snd = "SoundStyle.ui";
 
 @HotkeyStyle = LabelStyle(FontSize: 12, RenderBold: true, TextColor: #919191, HorizontalAlignment: Center, VerticalAlignment: Center);
 
@@ -24,14 +25,22 @@ $C.@Container #InventoryPanel {
       Anchor: (Width: 40, Right: 4);
       NavOrder: 0;
       TextTooltipStyle: $T.@ButtonTextTooltipStyle;
-      Style: (Sounds: $C.@ButtonSounds);
+      Style: (Sounds: $Snd.@ButtonsSmall);
       Group { Anchor: (Width: 24, Height: 24); Background: "Textures/TakeAll.png"; }
     }
-    Button #InventorySortButton {
-      Anchor: (Width: 40, Right: 7);
+    Button #InventoryAutoRefillButton {
+      Anchor: (Width: 48, Right: 0);
       NavOrder: 1;
       TextTooltipStyle: $T.@ButtonTextTooltipStyle;
-      Style: (Sounds: $C.@ButtonSounds);
+      Style: (Sounds: $Snd.@ButtonsSmall);
+      Group { Anchor: (Width: 20, Height: 20); Background: "Textures/AutoRefillHotbarIcon.png"; }
+    }
+    Button #InventorySortButton {
+      Anchor: (Width: 48, Right: 4);
+      NavOrder: 2;
+      TooltipText: %client.inventory.button.autoSort.tooltip;
+      TextTooltipStyle: $T.@ButtonTextTooltipStyle;
+      Style: (Sounds: $Snd.@ButtonsSmall);
       Group { Anchor: (Width: 24, Height: 24); Background: "Textures/AutoSortIcon.png"; }
     }
   }

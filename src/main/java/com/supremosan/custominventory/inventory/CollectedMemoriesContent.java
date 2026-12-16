@@ -26,10 +26,9 @@ public final class CollectedMemoriesContent implements InventoryContent {
             commands.set(tile + " #TileDefaultBackground.Visible", true);
             commands.set(tile + " #TileEmptyBackground.Visible", false);
             commands.set(tile + ".TooltipTextSpans", memory.getTooltipText());
-            if (memory.getIconPath() != null && !memory.getIconPath().isBlank()) {
+            if (memory.getIconPath() != null && !memory.getIconPath().isBlank())
                 commands.set(tile + " #Icon.AssetPath", memory.getIconPath());
-                commands.set(tile + " #Icon.Visible", true);
-            }
+            commands.set(tile + " #Icon.Visible", true);
             for (var category : MemoriesPlugin.get().getAllMemories().entrySet()) {
                 if (!category.getValue().contains(memory)) continue;
                 commands.set(tile + " #CategoryIcon.AssetPath", "UI/Custom/Pages/Memories/categories/" + category.getKey() + ".png");

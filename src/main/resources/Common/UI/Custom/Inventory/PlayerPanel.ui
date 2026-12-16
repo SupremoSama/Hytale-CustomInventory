@@ -24,9 +24,9 @@ $C.@DecoratedContainer #PlayerPanel {
         Background: "Textures/CharacterBackground.png";
         HitTestVisible: false;
       }
-      CharacterPreviewComponent #CharacterPreview {
+      // CharacterPreview.ui is added here once PreviewWarmup allows it.
+      Group #CharacterPreviewHost {
         Anchor: (Height: 365, Top: 0, Left: -8, Right: -8);
-        Padding: (Left: 78, Right: 78);
       }
       ItemGrid #ArmorGrid {
         Anchor: (Left: 0, Top: 50, Width: 78, Height: 308);
@@ -40,6 +40,7 @@ $C.@DecoratedContainer #PlayerPanel {
       }
       Button #HelmetVisibility {
         Anchor: (Left: 54, Top: 46, Width: 32, Height: 32);
+        TooltipText: %client.inventory.character.tooltip.toggleHelmVisibility;
         TextTooltipStyle: $T.@ButtonTextTooltipStyle;
         Visible: false;
         Group #Visible { HitTestVisible: false; Anchor: (Full: 0); Background: "Textures/ArmorVisibilityOn.png"; }
@@ -47,6 +48,7 @@ $C.@DecoratedContainer #PlayerPanel {
       }
       Button #CuirassVisibility {
         Anchor: (Left: 54, Top: 120, Width: 32, Height: 32);
+        TooltipText: %client.inventory.character.tooltip.toggleCuirassVisibility;
         TextTooltipStyle: $T.@ButtonTextTooltipStyle;
         Visible: false;
         Group #Visible { HitTestVisible: false; Anchor: (Full: 0); Background: "Textures/ArmorVisibilityOn.png"; }
@@ -54,6 +56,7 @@ $C.@DecoratedContainer #PlayerPanel {
       }
       Button #GauntletsVisibility {
         Anchor: (Left: 54, Top: 194, Width: 32, Height: 32);
+        TooltipText: %client.inventory.character.tooltip.toggleGauntletsVisibility;
         TextTooltipStyle: $T.@ButtonTextTooltipStyle;
         Visible: false;
         Group #Visible { HitTestVisible: false; Anchor: (Full: 0); Background: "Textures/ArmorVisibilityOn.png"; }
@@ -61,6 +64,7 @@ $C.@DecoratedContainer #PlayerPanel {
       }
       Button #PantsVisibility {
         Anchor: (Left: 54, Top: 268, Width: 32, Height: 32);
+        TooltipText: %client.inventory.character.tooltip.togglePantsVisibility;
         TextTooltipStyle: $T.@ButtonTextTooltipStyle;
         Visible: false;
         Group #Visible { HitTestVisible: false; Anchor: (Full: 0); Background: "Textures/ArmorVisibilityOn.png"; }

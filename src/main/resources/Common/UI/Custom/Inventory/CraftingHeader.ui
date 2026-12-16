@@ -1,17 +1,18 @@
 $C = "../Common.ui";
 $T = "TooltipStyle.ui";
+$S = "../Sounds.ui";
 
 @ShowUnknownRecipesStyle = ButtonStyle(
   Default: (Background: "Textures/BlockIcon.png"),
   Pressed: (Background: (TexturePath: "Textures/BlockIcon.png", Color: #ffffff(0.6))),
   Hovered: (Background: (TexturePath: "Textures/BlockIcon.png", Color: #ffffff(0.8))),
-  Sounds: $C.@ButtonSounds
+  Sounds: $S.@Lock
 );
 @HideUnknownRecipesStyle = ButtonStyle(
   Default: (Background: "Textures/BlockIconSelected.png"),
   Hovered: (Background: (TexturePath: "Textures/BlockIconSelected.png", Color: #ffffff(0.8))),
   Pressed: (Background: (TexturePath: "Textures/BlockIconSelected.png", Color: #ffffff(0.6))),
-  Sounds: $C.@ButtonSounds
+  Sounds: $S.@Unlock
 );
 
 Group {
