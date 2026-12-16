@@ -283,6 +283,9 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             events.addEventBinding(CustomUIEventBindingType.Activating, "#NavigationChaptersButton", persistentCoreEvent("Chapters"));
             events.addEventBinding(CustomUIEventBindingType.Activating, "#RefreshButton", persistentCoreEvent("Refresh"));
             mountKeyField(commands, events);
+            for (String group : new String[]{KEY_FIELD_HOST, "#InventoryShell"})
+                new InventoryEventBindings(events, "", INVENTORY_PANELS, pageInstanceId)
+                        .bind(CustomUIEventBindingType.Dismissing, group, "KeyFieldDismissed", "", false);
         } else {
             inventoryPanels.refresh(activeContext, commands, "#InventoryShell");
             playerPanel.refresh(activeContext, commands, "#PlayerPanelHost");
@@ -867,6 +870,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 // Tab sends no KeyDown of its own.
                 if (Integer.toString(keyFieldMount).equals(event.payload)) close(ref, store);
             }
+            case "KeyFieldDismissed" -> close(ref, store);
             case "KeyFieldBlurred" -> {
                 if (!Integer.toString(keyFieldMount).equals(event.payload)) return;
                 focusReleased(ref, store);

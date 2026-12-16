@@ -1,7 +1,3 @@
-// Copy of the game's file (0.8.2). Only @RowHintTextStyle differs: it has the font, size and letter case of
-// InGame/Hud/HotKey.ui (was: FontName "Secondary", FontSize 14, RenderUppercase true). The client takes the
-// text style of every HotkeyLabel from here, and the element has no style of its own. Also affects the builder tool
-// legends. Compare with the game's file after each update.
 @Row = Group {
   LayoutMode: CenterMiddle;
   Anchor: (Vertical: 4);
@@ -16,6 +12,7 @@
 
 @RowHintTextStyle = LabelStyle(
   RenderBold: true,
+  RenderUppercase: true,
   FontSize: 12,
   TextColor: #ffffff(0.8),
   OutlineColor: #000000(0)
