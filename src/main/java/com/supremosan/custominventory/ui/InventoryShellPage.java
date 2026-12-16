@@ -62,6 +62,26 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private static final String INVENTORY_PANELS = "@inventory:panels";
     private static final String PLAYER_PANEL = "@inventory:player";
     private static final int MAX_VISIBLE_BACKPACK_SLOTS = 45;
+
+    // The client sends no key presses from an open page, except the KeyDown event of a focused text field.
+    private static final String KEY_FIELD_HOST = "#KeyCatcherHost";
+    private static final String KEY_FIELD = "KeyField";
+    private static final int LEFT_SHIFT = 0x400000E1;
+    private static final int RIGHT_SHIFT = 0x400000E5;
+    private static final long KEY_FIELD_REFOCUS_MILLIS = 150;
+    private boolean searchFocused;
+    private boolean carrying;
+    private long lastQuickMoveNanos;
+    private int keyFieldMount;
+    // KeyDown does not tell whether Shift is held, so a drop waits for the letter the press types.
+    private static final long DROP_LETTER_WAIT_MILLIS = 100;
+    private static final long SHIFT_REPEAT_MILLIS = 600;
+    private int dropPresses;
+    private boolean dropWaiting;
+    private long lastShiftNanos;
+    // The client keeps an item tooltip on screen when the server closes the page while the mouse is on the item.
+    private static final long CLOSE_DELAY_MILLIS = 50;
+    private boolean closing;
     private final NativeInventoryContent inventoryPanels;
     private final PlayerInventoryPanel playerPanel = new PlayerInventoryPanel();
     private final InventoryRegistry registry;
@@ -144,8 +164,34 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         }
     }
 
+    /** Closes the page after taking down the item tooltip, which needs a moment on the client. World thread only. */
+    public void close(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (closing || dismissed || !isActive(ref, store)) return;
+        var commands = new UICommandBuilder();
+        if (!inventoryPanels.isDragging() && !inventoryPanels.hidePointedItem(commands, "#InventoryShell")
+                && activeContent instanceof PocketCraftingContent crafting) crafting.hideItems(commands, "#ContentHost");
+        if (commands.getCommands().length == 0) {
+            closeNow(ref, store);
+            return;
+        }
+        closing = true;
+        sendPresentationUpdate(ref, store, commands);
+        try {
+            CustomInventoryPlugin.get().getTaskRegistry().schedule(
+                    () -> runOnWorld(store.getExternalData().getWorld(), () -> closeNow(ref, store)),
+                    CLOSE_DELAY_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            closeNow(ref, store);
+        }
+    }
+
+    private void closeNow(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (dismissed || !isActive(ref, store)) return;
+        store.getComponent(ref, Player.getComponentType()).getPageManager().setPage(ref, store, Page.None);
+    }
+
     public void refocus(Ref<EntityStore> ref, Store<EntityStore> store) {
-        if (!canRefocus(ref, store) || !remainInAdventure(ref, store)) return;
+        if (closing || !canRefocus(ref, store) || !remainInAdventure(ref, store)) return;
         activeContext = createContext(ref, store);
         var commands = new UICommandBuilder();
         var events = new UIEventBuilder();
@@ -173,6 +219,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         var selected = hostedView != null ? hostedView : selectedRegistration == null ? null : selectedRegistration.definition();
         boolean pageChanged = selectedRegistration != activeRegistration || selected != activeDefinition;
         if (pageChanged) {
+            searchFocused = false;
             dismissContent();
             activeRegistration = selectedRegistration;
             activeDefinition = selected;
@@ -234,6 +281,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             events.addEventBinding(CustomUIEventBindingType.Activating, "#NavigationMapButton", persistentCoreEvent("Map"));
             events.addEventBinding(CustomUIEventBindingType.Activating, "#NavigationChaptersButton", persistentCoreEvent("Chapters"));
             events.addEventBinding(CustomUIEventBindingType.Activating, "#RefreshButton", persistentCoreEvent("Refresh"));
+            mountKeyField(commands, events);
         } else {
             inventoryPanels.refresh(activeContext, commands, "#InventoryShell");
             playerPanel.refresh(activeContext, commands, "#PlayerPanelHost");
@@ -365,7 +413,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 && (!contentScoped || activeRegistration == contentRegistration && activeDefinition == contentDefinition)
                 && playerRef.getReference() == ref && isActive(ref, store);
         Runnable close = () -> runOnWorld(store.getExternalData().getWorld(), () -> {
-            if (active.getAsBoolean()) store.getComponent(ref, Player.getComponentType()).getPageManager().setPage(ref, store, Page.None);
+            if (active.getAsBoolean()) close(ref, store);
         });
         return new InventoryContext(ref, store, playerRef, this::requestRefresh,
                 hostedView == null ? DEFAULT_PAGE : hostedView.id(), close, active,
@@ -411,6 +459,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 commands.append("#PageHeaderActions", "Inventory/CraftingHeader.ui");
                 commands.set("#CraftingSearch.Value", content.getSearch());
                 bindRecipeSearch(events, pageInstanceId);
+                bindSearchFocus(events);
                 events.addEventBinding(CustomUIEventBindingType.Activating, "#ToggleUnknownRecipes",
                         headerEvent("CraftingHeader", "ToggleUnknownRecipes"));
             }
@@ -463,6 +512,12 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         events.addEventBinding(CustomUIEventBindingType.ValueChanged, "#CraftingSearch",
                 new EventData().append("Action", "CraftingHeader").append("ContentAction", "FilterRecipes")
                         .append("SessionId", pageInstanceId).append(Event.SEARCH_QUERY, "#CraftingSearch.Value"), false);
+    }
+
+    private void bindSearchFocus(UIEventBuilder events) {
+        var search = new InventoryEventBindings(events, "", INVENTORY_PANELS, pageInstanceId);
+        search.bind(CustomUIEventBindingType.FocusGained, "#CraftingSearch", "KeyFieldSearchFocused", "", false);
+        search.bind(CustomUIEventBindingType.FocusLost, "#CraftingSearch", "KeyFieldSearchBlurred", "", false);
     }
 
     private static String tabIconPath(String icon, String state) {
@@ -559,7 +614,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 ? navigationInstanceId : persistentEvent ? pageInstanceId : contentSessionId;
         if (hostedView != null && "Content".equals(event.action) && hostedView.id().equals(event.pageId))
             expectedSession = contentSessionId;
-        if (dismissed || !acceptsEvent(expectedSession, event.sessionId)
+        if (dismissed || closing || !acceptsEvent(expectedSession, event.sessionId)
                 || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
         switch (event.action == null ? "" : event.action) {
             case "Close" -> store.getComponent(ref, Player.getComponentType()).getPageManager().setPage(ref, store, Page.None);
@@ -611,6 +666,10 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     return;
                 }
                 if (INVENTORY_PANELS.equals(event.pageId)) {
+                    if (event.contentAction != null && event.contentAction.startsWith(KEY_FIELD)) {
+                        handleKeyField(ref, store, event);
+                        return;
+                    }
                     boolean utilityHover = "UtilityWheelHover".equals(event.contentAction)
                             || "UtilityWheelUnhover".equals(event.contentAction);
                     if (utilityHover) {
@@ -620,6 +679,16 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                                 event.payload, event.slotIndex));
                     }
                     inventoryPanels.handleEvent(activeContext, contentEvent);
+                    trackCarrying(ref, store, event.contentAction);
+                    if (("CompleteSourceRelease".equals(event.contentAction) || "CompleteUtilitySourceRelease".equals(event.contentAction))
+                            && !inventoryPanels.isDragging()) {
+                        // The client only drops when the button that picked the item up is released. The item was placed
+                        // with another one, and opening the page again is what takes it off the cursor.
+                        LOGGER.atInfo().log("[DragTest] ms=%s cursor cleared", System.currentTimeMillis());
+                        carrying = false;
+                        refocus(ref, store);
+                        return;
+                    }
                     if ("HoverSource".equals(event.contentAction) || "UnhoverSource".equals(event.contentAction)
                             || "UtilityWheelHover".equals(event.contentAction) || "UtilityWheelUnhover".equals(event.contentAction)) {
                         if (!inventoryPanels.hasPendingReleasedSources()) {
@@ -683,19 +752,62 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         extraInfo.getValidationResults().logOrThrowValidatorExceptions(LOGGER);
         if (!"Content".equals(event.action)
                 || !(INVENTORY_PANELS.equals(event.pageId) || PLAYER_PANEL.equals(event.pageId))) return false;
+        boolean logged = event.contentAction != null;
+        if (logged) LOGGER.atInfo().log("[DragTest] ms=%s %s", System.currentTimeMillis(), rawData);
         handleDataEvent(ref, store, event);
+        if (logged) LOGGER.atInfo().log("[DragTest] after %s: carrying=%s dragging=%s pointer=%s", event.contentAction, carrying, inventoryPanels.isDragging(), inventoryPanels.pointerForLog());
         return true;
     }
 
     public void dropHoveredItem(Ref<EntityStore> ref, Store<EntityStore> store, DropItemStack packet) {
-        if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
         String payload = packet != null ? (packet.inventorySectionId + ":" + packet.slotId) : "";
-        inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("DropHovered", payload, null));
+        dropHoveredItem(ref, store, payload, packet != null ? packet.quantity : null);
+    }
+
+    /** A null quantity drops the whole stack. */
+    private void dropHoveredItem(Ref<EntityStore> ref, Store<EntityStore> store, String payload, Integer quantity) {
+        if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
+        var amount = quantity == null ? null : new InventoryDragData(null, null, null, null, null, quantity, null, null);
+        inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("DropHovered", payload, null, amount, null));
         requestRefresh();
     }
 
-    public void dropHoveredItem(Ref<EntityStore> ref, Store<EntityStore> store) {
-        dropHoveredItem(ref, store, null);
+    private void dropKeyPressed(Ref<EntityStore> ref, Store<EntityStore> store) {
+        int press = ++dropPresses;
+        dropWaiting = true;
+        // An input method can keep the letter to itself.
+        Runnable withoutLetter = () -> runOnWorld(store.getExternalData().getWorld(), () -> {
+            if (press == dropPresses) dropKeyTyped(ref, store, null);
+        });
+        try {
+            CustomInventoryPlugin.get().getTaskRegistry().schedule(withoutLetter, DROP_LETTER_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            LOGGER.atFine().log("Drop key ignored: the plugin is stopping");
+        }
+    }
+
+    private void dropKeyTyped(Ref<EntityStore> ref, Store<EntityStore> store, String text) {
+        if (!dropWaiting) return;
+        dropWaiting = false;
+        long sinceShift = lastShiftNanos == 0 ? -1 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastShiftNanos);
+        boolean stack = dropsWholeStack(text, sinceShift);
+        if (!stack) lastShiftNanos = 0;
+        if (carrying || inventoryPanels.isDragging()) return;
+        dropHoveredItem(ref, store, "", stack ? null : 1);
+    }
+
+    /**
+     * @param text what the key field holds after the press, or null when it did not change
+     * @param millisSinceShift since the last Shift press or repeat, negative when there was none since a press without Shift
+     */
+    static boolean dropsWholeStack(String text, long millisSinceShift) {
+        if (millisSinceShift < 0) return false; // A capital letter without Shift is Caps Lock.
+        if (text != null && !text.isEmpty()) {
+            char letter = text.charAt(text.length() - 1);
+            if (Character.isUpperCase(letter)) return true;
+            if (Character.isLowerCase(letter)) return false;
+        }
+        return millisSinceShift <= SHIFT_REPEAT_MILLIS;
     }
 
     /** Opens the utility quick-select wheel, or closes it when it is open. Call on the world thread. */
@@ -711,8 +823,111 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         sendPresentationUpdate(ref, store, commands);
     }
 
+    /** AutoFocus only works when the field is mounted, so a new field is also how it gets the focus back. */
+    private void mountKeyField(UICommandBuilder commands, UIEventBuilder events) {
+        commands.append(KEY_FIELD_HOST, "Inventory/KeyCatcher.ui");
+        String mount = Integer.toString(++keyFieldMount);
+        var field = new InventoryEventBindings(events, KEY_FIELD_HOST, INVENTORY_PANELS, pageInstanceId);
+        // Only text fields accept KeyDown: the client disconnects when another element binds it.
+        field.bind(CustomUIEventBindingType.KeyDown, "#KeyCatcher", "KeyFieldDown", mount, false);
+        field.addEventBinding(CustomUIEventBindingType.ValueChanged, "#KeyCatcher",
+                new EventData().append("Action", "KeyFieldTyped").append("Target", mount).append("@Text", "#KeyCatcher.Value"), false);
+        field.bind(CustomUIEventBindingType.FocusLost, "#KeyCatcher", "KeyFieldBlurred", mount, false);
+        field.bind(CustomUIEventBindingType.FocusGained, "#TabCatcher", "KeyFieldTabbed", mount, false);
+    }
+
+    private void handleKeyField(Ref<EntityStore> ref, Store<EntityStore> store, Event event) {
+        switch (event.contentAction) {
+            case "KeyFieldDown" -> {
+                if (event.keycode == null) return;
+                boolean repeat = Boolean.TRUE.equals(event.repeat);
+                // The client keeps a carried item on the cursor, so do not change its slot meanwhile.
+                boolean dragging = carrying || inventoryPanels.isDragging();
+                switch (event.keycode) {
+                    case LEFT_SHIFT, RIGHT_SHIFT -> lastShiftNanos = System.nanoTime();
+                    case (int) 'g' -> { if (!repeat && !dragging) dropKeyPressed(ref, store); }
+                    case (int) 't' -> {
+                        if (repeat || dragging) return;
+                        inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("Sort", "", null));
+                        requestRefresh();
+                    }
+                    case (int) 'z' -> { if (!repeat) toggleUtilityWheel(ref, store); }
+                    default -> { }
+                }
+            }
+            case "KeyFieldTyped" -> dropKeyTyped(ref, store, event.textValue);
+            case "KeyFieldTabbed" -> {
+                // Tab sends no KeyDown of its own.
+                if (Integer.toString(keyFieldMount).equals(event.payload)) close(ref, store);
+            }
+            case "KeyFieldBlurred" -> {
+                if (!Integer.toString(keyFieldMount).equals(event.payload)) return;
+                focusReleased(ref, store);
+            }
+            case "KeyFieldSearchFocused" -> searchFocused = true;
+            case "KeyFieldSearchBlurred" -> {
+                searchFocused = false;
+                focusReleased(ref, store);
+            }
+            default -> { }
+        }
+    }
+
+    /**
+     * The client does not report that an item was picked up. It only reports that the text field lost the focus, so
+     * over an item that counts as a pick-up until a drop or a cancel arrives.
+     */
+    private void focusReleased(Ref<EntityStore> ref, Store<EntityStore> store) {
+        boolean quickMoved = System.nanoTime() - lastQuickMoveNanos < TimeUnit.MILLISECONDS.toNanos(KEY_FIELD_REFOCUS_MILLIS);
+        if (!quickMoved && inventoryPanels.isPointerOnItem()) carrying = true;
+        scheduleKeyFieldFocus(ref, store, KEY_FIELD_REFOCUS_MILLIS);
+    }
+
+    private void trackCarrying(Ref<EntityStore> ref, Store<EntityStore> store, String action) {
+        switch (action == null ? "" : action) {
+            case "DragPress", "UtilityWheelDragPress" -> carrying = true;
+            // DragSource is a click that picked nothing up, for example on an empty slot.
+            case "DragSource", "UtilityWheelDragSource", "Drop", "UtilityWheelDrop", "DropOutside", "CancelDrag", "DropSelected" -> {
+                carrying = inventoryPanels.isDragging();
+                // At once: the next pick-up is not reported unless the field has the focus again.
+                if (!carrying) scheduleKeyFieldFocus(ref, store, 0);
+            }
+            default -> { }
+        }
+    }
+
+    /** Waits for the search box to report its focus. Extensions can have text fields of their own, so leave those alone. */
+    private void scheduleKeyFieldFocus(Ref<EntityStore> ref, Store<EntityStore> store, long delayMillis) {
+        int mount = keyFieldMount;
+        Runnable focus = () -> runOnWorld(store.getExternalData().getWorld(), () -> {
+            if (dismissed || closing || searchFocused || mount != keyFieldMount || hostedView != null || !extensions.isEmpty()
+                    || !isActive(ref, store)) return;
+            // When the focus moves while an item is carried, the client never sends the drop and the item stays on the cursor.
+            boolean quickMoving = System.nanoTime() - lastQuickMoveNanos < TimeUnit.MILLISECONDS.toNanos(KEY_FIELD_REFOCUS_MILLIS * 2);
+            if (carrying || inventoryPanels.isDragging() || quickMoving) {
+                scheduleKeyFieldFocus(ref, store, KEY_FIELD_REFOCUS_MILLIS);
+                return;
+            }
+            var commands = new UICommandBuilder();
+            var events = new UIEventBuilder();
+            commands.clear(KEY_FIELD_HOST);
+            mountKeyField(commands, events);
+            LOGGER.atInfo().log("[DragTest] ms=%s key field mounted again: %s", System.currentTimeMillis(), keyFieldMount);
+            store.getComponent(ref, Player.getComponentType()).getPageManager().updateLegacyCustomPage(
+                    new CustomPage(getClass().getName(), false, false, getLifetime(), commands.getCommands(), events.getEvents()));
+        });
+        try {
+            CustomInventoryPlugin.get().getTaskRegistry().schedule(focus, delayMillis, TimeUnit.MILLISECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            LOGGER.atFine().log("Key field not focused again: the plugin is stopping");
+        }
+    }
+
     public void smartMoveItem(Ref<EntityStore> ref, Store<EntityStore> store, SmartMoveItemStack packet) {
-        if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store) || packet == null) return;
+        if (dismissed || closing || !isActive(ref, store) || !remainInAdventure(ref, store) || packet == null) return;
+        LOGGER.atInfo().log("[DragTest] ms=%s quick move %s:%s", System.currentTimeMillis(), packet.fromSectionId, packet.fromSlotId);
+        carrying = false;
+        lastQuickMoveNanos = System.nanoTime();
         inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("QuickMove",
                 Integer.toString(packet.fromSectionId), packet.fromSlotId));
         requestRefresh();
@@ -767,7 +982,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         }
         try { store.getExternalData().getWorld().execute(() -> {
             refreshQueued.set(false);
-            if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
+            if (dismissed || closing || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
             activeContext = createContext(ref, store);
             var commands = new UICommandBuilder();
             var events = new UIEventBuilder();
@@ -809,7 +1024,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         try {
             context.store().getExternalData().getWorld().execute(() -> {
                 try {
-                    if (dismissed || playerRef.getReference() != context.ref() || !isActive(context.ref(), context.store())
+                    if (dismissed || closing || playerRef.getReference() != context.ref() || !isActive(context.ref(), context.store())
                             || !remainInAdventure(context.ref(), context.store())) return;
                     var commands = new UICommandBuilder();
                     playerPanel.refresh(context, commands, "#PlayerPanelHost");
@@ -944,6 +1159,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 .append(new KeyedCodec<>("@Color", Codec.STRING), (d, v) -> d.colorValue = v, d -> d.colorValue).add()
                 .append(new KeyedCodec<>("@Choice", Codec.STRING), (d, v) -> d.choiceValue = v, d -> d.choiceValue).add()
                 .append(new KeyedCodec<>("@Checked", Codec.BOOLEAN), (d, v) -> d.checkedValue = v, d -> d.checkedValue).add()
+                .append(new KeyedCodec<>("Keycode", OPTIONAL_INTEGER), (d, v) -> d.keycode = v, d -> d.keycode).add()
+                .append(new KeyedCodec<>("Repeat", Codec.BOOLEAN), (d, v) -> d.repeat = v, d -> d.repeat).add()
                 .append(new KeyedCodec<>("ShiftHeld", Codec.BOOLEAN), (d, v) -> d.shiftHeld = v, d -> d.shiftHeld).add()
                 .append(new KeyedCodec<>("SlotIndex", OPTIONAL_INTEGER), (d, v) -> d.slotIndex = v, d -> d.slotIndex).add()
                 .append(new KeyedCodec<>("PressedMouseButton", UI_MOUSE_BUTTON), (d, v) -> d.pressedMouseButton = v, d -> d.pressedMouseButton).add()
@@ -971,6 +1188,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         public String colorValue;
         public String choiceValue;
         public Boolean checkedValue;
+        private Integer keycode;
+        private Boolean repeat;
         public Boolean shiftHeld;
         public Integer slotIndex;
         public String pressedMouseButton;

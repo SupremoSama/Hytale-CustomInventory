@@ -17,7 +17,6 @@ import com.hypixel.hytale.server.core.io.adapter.PlayerPacketWatcher;
 import com.hypixel.hytale.server.core.io.handlers.game.GamePacketHandler;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.supremosan.custominventory.inventory.InventoryOperations;
 import com.supremosan.custominventory.ui.InventoryShellPage;
 
 import java.util.Objects;
@@ -35,6 +34,7 @@ public final class InventoryPacketBridge implements AutoCloseable {
     private final BiPredicate<PlayerRef, Packet> packetRoute = this::route;
     private PacketFilter inboundRegistration;
     private PacketFilter outboundRegistration;
+    private ClientWindowRedirects windowRedirects;
     private volatile boolean registered;
     private volatile boolean closed;
     public InventoryPacketBridge(InventoryOpener opener) {
@@ -42,47 +42,14 @@ public final class InventoryPacketBridge implements AutoCloseable {
         router = new InventoryPacketRouter<>(new InventoryPacketRouter.Actions<>() {
             @Override
             public boolean enqueue(PlayerRef playerRef, Runnable task) {
-                return enqueueOnWorld(playerRef, task, () -> { });
-            }
-
-            @Override
-            public boolean enqueue(PlayerRef playerRef, Runnable task, Runnable discarded) {
-                return enqueueOnWorld(playerRef, task, discarded);
-            }
-
-            @Override
-            public boolean isInventoryOpen(PlayerRef playerRef) {
-                return ownedPage(currentContext(playerRef)) != null;
-            }
-
-            @Override
-            public void openInventory(PlayerRef playerRef) {
-                redirect(currentContext(playerRef));
+                return enqueueOnWorld(playerRef, task);
             }
 
             @Override
             public void closeInventory(PlayerRef playerRef) {
                 var context = currentContext(playerRef);
                 var page = ownedPage(context);
-                if (page != null && (!page.isHostedView() || context.player().getGameMode() == GameMode.Adventure)) {
-                    context.player().getPageManager().setPage(context.ref(), context.store(), Page.None);
-                }
-            }
-
-            @Override
-            public void closeWindowZero(PlayerRef playerRef) {
-                var context = currentContext(playerRef);
-                if (context == null || context.player().getGameMode() != GameMode.Adventure) return;
-                var windows = context.player().getWindowManager();
-                if (windows.getWindow(0) != null) windows.closeWindow(context.ref(), 0, context.store());
-            }
-
-            @Override
-            public void relinquishInventory(PlayerRef playerRef) {
-                var context = currentContext(playerRef);
-                if (ownedPage(context) != null) {
-                    context.player().getPageManager().resetPages(playerRef);
-                }
+                if (page != null && (!page.isHostedView() || context.player().getGameMode() == GameMode.Adventure)) closePage(context);
             }
 
             @Override
@@ -123,6 +90,21 @@ public final class InventoryPacketBridge implements AutoCloseable {
                 && handler instanceof GamePacketHandler game && !InventoryPacketHooks.isHooked(game)
                 && route(game.getPlayerRef(), packet);
         PacketAdapters.registerInbound(inboundRegistration);
+
+        windowRedirects = new ClientWindowRedirects(new ClientWindowRedirects.Host() {
+            @Override
+            public boolean toggleInventory(Ref<EntityStore> ref, Store<EntityStore> store) {
+                return InventoryPacketBridge.this.toggleInventory(context(ref, store));
+            }
+
+            @Override
+            public void relinquishInventory(Ref<EntityStore> ref, Store<EntityStore> store) {
+                var context = context(ref, store);
+                if (ownedPage(context) == null) return;
+                router.relinquish(context.playerRef());
+                context.player().getPageManager().resetPages(context.playerRef());
+            }
+        });
     }
 
     public boolean usesTransportHooks(PlayerRef playerRef) {
@@ -138,6 +120,10 @@ public final class InventoryPacketBridge implements AutoCloseable {
         if (closed) return;
         registered = false;
         closed = true;
+        if (windowRedirects != null) {
+            windowRedirects.close();
+            windowRedirects = null;
+        }
         InventoryPacketHooks.uninstall(packetRoute);
         router.close();
         try {
@@ -159,33 +145,17 @@ public final class InventoryPacketBridge implements AutoCloseable {
         enqueueOnWorld(playerRef, () -> {
             var context = currentContext(playerRef);
             if (context != null) router.observeGameMode(playerRef, context.player().getGameMode());
-        }, () -> { });
+        });
     }
 
     public void worldRemoval(PlayerRef playerRef) { router.worldRemoval(playerRef); }
-
-    /** Drop hotkey: drops the hovered or selected stack when this player's inventory is open. World thread only. */
-    public void dropHoveredHotkey(PlayerRef playerRef) {
-        if (!registered || closed) return;
-        var context = currentContext(playerRef);
-        var page = ownedPage(context);
-        if (page != null) page.dropHoveredItem(context.ref(), context.store());
-    }
-
-    /** Utility wheel hotkey: opens or closes the wheel when this player's inventory is open. World thread only. */
-    public void utilityWheelHotkey(PlayerRef playerRef) {
-        if (!registered || closed) return;
-        var context = currentContext(playerRef);
-        var page = ownedPage(context);
-        if (page != null) page.toggleUtilityWheel(context.ref(), context.store());
-    }
 
     public int trackedConnections() { return router.trackedConnections(); }
 
     @Override
     public void close() { unregister(); }
 
-    private boolean enqueueOnWorld(PlayerRef playerRef, Runnable task, Runnable discarded) {
+    private boolean enqueueOnWorld(PlayerRef playerRef, Runnable task) {
         if (!registered || closed) return false;
         var ref = playerRef.getReference();
         if (ref == null || !ref.isValid()) return false;
@@ -194,10 +164,7 @@ public final class InventoryPacketBridge implements AutoCloseable {
         try {
             world.execute(() -> {
                 if (!registered || closed || playerRef.getReference() != ref || !ref.isValid()
-                        || ref.getStore() != store) {
-                    discarded.run();
-                    return;
-                }
+                        || ref.getStore() != store) return;
                 task.run();
             });
             return true;
@@ -211,9 +178,23 @@ public final class InventoryPacketBridge implements AutoCloseable {
         if (ref == null || !ref.isValid()) return null;
         var store = ref.getStore();
 
-        if (!store.getExternalData().getWorld().isInThread()) return null;
+        return store.getExternalData().getWorld().isInThread() ? context(ref, store) : null;
+    }
+
+    /** World thread only. */
+    private static Context context(Ref<EntityStore> ref, Store<EntityStore> store) {
+        var playerRef = store.getComponent(ref, PlayerRef.getComponentType());
         var player = store.getComponent(ref, Player.getComponentType());
-        return player == null ? null : new Context(ref, store, playerRef, player);
+        return playerRef == null || player == null ? null : new Context(ref, store, playerRef, player);
+    }
+
+    private static void closePage(Context context) {
+        var page = ownedPage(context);
+        if (page != null) {
+            page.close(context.ref(), context.store());
+            return;
+        }
+        context.player().getPageManager().setPage(context.ref(), context.store(), Page.None);
     }
 
     private static InventoryShellPage ownedPage(Context context) {
@@ -223,19 +204,20 @@ public final class InventoryPacketBridge implements AutoCloseable {
                 && shell.canRefocus(context.ref(), context.store()) ? shell : null;
     }
 
-    private void redirect(Context context) {
-        if (context == null || context.player().getGameMode() != GameMode.Adventure
-                || InventoryOperations.locked(context.ref(), context.store())) return;
+    /** Inventory key. Returns false when the vanilla inventory should open instead. World thread only. */
+    private boolean toggleInventory(Context context) {
+        if (!registered || closed || context == null || context.player().getGameMode() != GameMode.Adventure) return false;
+        if (ownedPage(context) != null) {
+            closePage(context);
+            return true;
+        }
         try {
-            var windows = context.player().getWindowManager();
-
-            if (windows.getWindow(0) != null) windows.closeWindow(context.ref(), 0, context.store());
             opener.open(context.ref(), context.store(), context.playerRef());
+            return ownedPage(context) != null;
         } catch (RuntimeException failure) {
-            LOGGER.atWarning().withCause(failure).log("Unable to redirect PocketCrafting to CustomInventory for %s",
-                    context.playerRef().getUuid());
-
-            context.player().getPageManager().setPage(context.ref(), context.store(), Page.None);
+            LOGGER.atWarning().withCause(failure).log("Unable to open CustomInventory for %s", context.playerRef().getUuid());
+            closePage(context);
+            return true;
         }
     }
 

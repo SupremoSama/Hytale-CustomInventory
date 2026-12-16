@@ -40,8 +40,8 @@ $Snd = "SoundStyle.ui";
       Visible: @HasBinding;
       Anchor: (Left: 15, Height: 28);
       LayoutMode: Left;
-      $K.@KeyChip #Binding {
-        @Text = @Binding;
+      $K.@BoundKeyChip #Binding {
+        @Action = @Binding;
         Anchor: (Height: 28, MinWidth: 32);
       }
     }
@@ -70,14 +70,14 @@ Group #InventoryNavigation {
       LayoutMode: Left;
       @NavigationButton #NavigationInventoryButton {
         @Text = %client.gamePageNavigation.buttons.Inventory;
-        @Binding = "TAB";
+        @Binding = "OpenInventory";
         @LabelStyle = @NavigationSelectedLabelStyle;
         @ButtonStyle = @NavigationSelectedButtonStyle;
         #Name { MaskTexturePath: "Textures/NavigationSelectedLabelGradient.png"; }
       }
       @NavigationButton #NavigationMapButton {
         @Text = %client.gamePageNavigation.buttons.Map;
-        @Binding = "M";
+        @Binding = "OpenMap";
       }
       @NavigationButton #NavigationChaptersButton {
         @Text = %client.gamePageNavigation.buttons.Chapters;
@@ -86,7 +86,7 @@ Group #InventoryNavigation {
       }
       @NavigationButton #NavigationCreativeButton {
         @Text = %client.gamePageNavigation.buttons.ContentCreation;
-        @Binding = "B";
+        @Binding = "OpenToolsSettings";
         @LabelStyle = @NavigationDisabledLabelStyle;
         @Disabled = true;
         TooltipText: %client.gamePageNavigation.buttons.ContentCreation.disabledTooltip;

@@ -44,6 +44,7 @@ public final class PocketCraftingContent implements InventoryContent {
     private static final String PREVIEW_DOCUMENT = "Inventory/Crafting/RecipePreview.ui";
     /** Whether RecipePreview.ui is on the page; see PreviewWarmup. */
     private boolean previewAttached;
+    private int displayedIngredients;
     private final Map<ItemContainer, EventRegistration> listeners = new IdentityHashMap<>();
     private final Map<String, CraftingRecipe> displayedRecipes = new LinkedHashMap<>();
     private List<String> displayedRecipeIds = List.of();
@@ -153,6 +154,7 @@ public final class PocketCraftingContent implements InventoryContent {
                     lockedRecipeName(memory, recipe.getRequiredMemoriesLevel(), memoriesPerLevel, language));
         }
         commands.set(root + " #RecipeGrid.Slots", slots);
+        displayedIngredients = 0;
         if (mount) {
             bindings.bind(CustomUIEventBindingType.SlotClicking, "#PocketCrafting #RecipeGrid", "SelectRecipe", "", true);
             for (String quantity : List.of("1", "10", "All")) bindings.bind(CustomUIEventBindingType.Activating,
@@ -195,6 +197,7 @@ public final class PocketCraftingContent implements InventoryContent {
             commands.set(ingredient + " #IngredientCount.Text", count + "/" + input.getQuantity());
             commands.set(ingredient + " #IngredientCount.Style.TextColor", satisfied ? "#48d185" : "#D13B3B");
         }
+        displayedIngredients = ingredientIndex;
         int limit = maxCraftable(selected, inventory, creative);
         commands.set(root + " #Craft1Button.Disabled", !backendReady || limit < 1);
         commands.set(root + " #Craft10Button.Disabled", !backendReady || limit < 10);
@@ -373,6 +376,20 @@ public final class PocketCraftingContent implements InventoryContent {
             entry.getValue().unregister();
             return true;
         });
+    }
+
+    /** Empties the recipe and ingredient slots, which is what takes their tooltips down. The mouse is not tracked here. */
+    public void hideItems(UICommandBuilder commands, String selector) {
+        String root = selector + " #PocketCrafting";
+        commands.set(root + " #RecipeGrid.Slots", emptySlots(displayedRecipeIds.size()));
+        for (int index = 0; index < displayedIngredients; index++)
+            commands.set(root + " #Ingredients[" + index + "] #IngredientItem.Slots", emptySlots(1));
+    }
+
+    private static ItemGridSlot[] emptySlots(int count) {
+        var slots = new ItemGridSlot[count];
+        java.util.Arrays.setAll(slots, index -> new ItemGridSlot());
+        return slots;
     }
 
     @Override public void onDismiss(InventoryContext context) {

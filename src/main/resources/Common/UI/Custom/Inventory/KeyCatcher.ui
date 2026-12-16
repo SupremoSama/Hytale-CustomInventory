@@ -1,0 +1,11 @@
+@HiddenField = TextField {
+  Anchor: (Full: 0);
+  Style: (FontSize: 1, TextColor: #ffffff(0));
+};
+
+Group {
+  Anchor: (Full: 0);
+  @HiddenField #KeyCatcher { AutoFocus: true; }
+  // Tab moves the focus from the first field to this one.
+  @HiddenField #TabCatcher {}
+}

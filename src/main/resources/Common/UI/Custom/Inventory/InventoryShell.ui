@@ -63,6 +63,9 @@ Group #InventoryShell {
   }
 }
 
+// Holds KeyCatcher.ui, the hidden text fields that report key presses.
+Group #KeyCatcherHost { Anchor: (Left: 0, Top: 0, Width: 2, Height: 2); }
+
 Group #ShellActions {
   Visible: false;
   TextButton #CloseButton {}

@@ -1,34 +1,24 @@
 package com.supremosan.custominventory.packet;
 
-import com.hypixel.hytale.component.Ref;
-import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.ToServerPacket;
 import com.hypixel.hytale.protocol.packets.interface_.CustomPageEvent;
 import com.hypixel.hytale.protocol.packets.inventory.DropItemStack;
 import com.hypixel.hytale.protocol.packets.inventory.SmartMoveItemStack;
-import com.hypixel.hytale.protocol.packets.window.ClientOpenWindow;
-import com.hypixel.hytale.protocol.packets.window.CloseWindow;
-import com.hypixel.hytale.server.core.entity.entities.Player;
-import com.hypixel.hytale.server.core.entity.entities.player.windows.Window;
 import com.hypixel.hytale.server.core.io.PacketHandler;
 import com.hypixel.hytale.server.core.io.ServerManager;
 import com.hypixel.hytale.server.core.io.handlers.GenericPacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.IPacketHandler;
-import com.hypixel.hytale.server.core.io.handlers.IWorldPacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.SubPacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.game.GamePacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.game.InventoryPacketHandler;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
-import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.supremosan.custominventory.inventory.InventoryOperations;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -82,8 +72,7 @@ final class InventoryPacketHooks implements SubPacketHandler {
     }
 
     static boolean isHookedPacket(Packet packet) {
-        return packet instanceof ClientOpenWindow || packet instanceof CloseWindow
-                || packet instanceof CustomPageEvent || packet instanceof DropItemStack
+        return packet instanceof CustomPageEvent || packet instanceof DropItemStack
                 || packet instanceof SmartMoveItemStack;
     }
 
@@ -91,13 +80,6 @@ final class InventoryPacketHooks implements SubPacketHandler {
     public void registerHandlers() {
         if (!(packetHandler instanceof GamePacketHandler game)) return;
         var wrappers = new HashMap<Integer, Consumer<ToServerPacket>>();
-        var natives = new NativeHandlers(game);
-        IWorldPacketHandler.<ClientOpenWindow>registerHandler(natives, ClientOpenWindow.PACKET_ID,
-                (packet, playerRef, ref, world, store) -> openNativeWindow(game, packet, ref, store));
-        IWorldPacketHandler.<CloseWindow>registerHandler(natives, CloseWindow.PACKET_ID, game::handleCloseWindow);
-
-        hook(game, ClientOpenWindow.PACKET_ID, previous(game, ClientOpenWindow.PACKET_ID, natives.get(ClientOpenWindow.PACKET_ID)), wrappers);
-        hook(game, CloseWindow.PACKET_ID, previous(game, CloseWindow.PACKET_ID, natives.get(CloseWindow.PACKET_ID)), wrappers);
         hook(game, CustomPageEvent.PACKET_ID, previous(game, CustomPageEvent.PACKET_ID, packet -> game.handle((CustomPageEvent) packet)), wrappers);
         var inventory = game.getSubPacketHandler(InventoryPacketHandler.class);
         if (inventory != null) hook(game, DropItemStack.PACKET_ID, previous(game, DropItemStack.PACKET_ID, packet -> inventory.handle((DropItemStack) packet)), wrappers);
@@ -156,39 +138,5 @@ final class InventoryPacketHooks implements SubPacketHandler {
             }
             return false;
         }
-    }
-
-    private static void openNativeWindow(GamePacketHandler game, ClientOpenWindow packet,
-                                         Ref<EntityStore> ref, Store<EntityStore> store) {
-        if (InventoryOperations.locked(ref, store)) return;
-        var supplier = Window.CLIENT_REQUESTABLE_WINDOW_TYPES.get(packet.type);
-        if (supplier == null) throw new RuntimeException("Unable to process ClientOpenWindow packet. Window type is not supported!");
-        var player = store.getComponent(ref, Player.getComponentType());
-        if (player == null) return;
-        var update = player.getWindowManager().clientOpenWindow(ref, supplier.get(), store);
-        if (update != null) game.writeNoCache(update);
-    }
-
-    private static final class NativeHandlers implements IPacketHandler {
-        private final GamePacketHandler game;
-        private final Map<Integer, Consumer<ToServerPacket>> handlers = new HashMap<>();
-
-        private NativeHandlers(GamePacketHandler game) { this.game = game; }
-
-        Consumer<ToServerPacket> get(int packetId) { return Objects.requireNonNull(handlers.get(packetId)); }
-
-        @Override
-        public void registerHandler(int packetId, Consumer<ToServerPacket> handler) { handlers.put(packetId, handler); }
-
-        @Override
-        public void registerNoOpHandlers(int... packetIds) {
-            for (int packetId : packetIds) handlers.put(packetId, packet -> { });
-        }
-
-        @Override
-        public PlayerRef getPlayerRef() { return game.getPlayerRef(); }
-
-        @Override
-        public String getIdentifier() { return game.getIdentifier(); }
     }
 }

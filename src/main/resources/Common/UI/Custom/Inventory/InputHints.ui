@@ -48,8 +48,8 @@ Button #InventoryBackButton {
   Anchor: (Left: 50, Bottom: 50, Width: 110, Height: 28);
   LayoutMode: Left;
   Style: @HelpButtonStyle;
-  $K.@KeyChip {
-    @Text = "ESC";
+  $K.@BoundKeyChip {
+    @Action = "UiCancel";
     HitTestVisible: false;
   }
   Label { Text: %client.general.button.back; Style: @HelpLabelStyle; Anchor: (Left: 10); HitTestVisible: false; }
@@ -68,6 +68,19 @@ Group #InventoryHelpHints {
     Group { Anchor: (Height: 20); }
     @HelpHint #InventoryHelpSmartMove { @Text = %client.inventory.action.smartMove; @ShowModifier = true; @MouseIcon = $K.@MouseLeftClick; HitTestVisible: false; }
     Group { Anchor: (Height: 20); }
+    Group #InventoryHelpDropOne {
+      Anchor: (Width: 280, Height: 28);
+      LayoutMode: Left;
+      HitTestVisible: false;
+      Label {
+        FlexWeight: 1;
+        Text: %server.custominventory.action.dropOne;
+        Style: (...@HelpLabelStyle, HorizontalAlignment: End);
+        Anchor: (Right: 10);
+      }
+      $K.@BoundKeyChip { @Action = "DropItem"; }
+    }
+    Group { Anchor: (Height: 20); }
     Button #InventoryDropButton {
       Anchor: (Width: 280, Height: 28);
       LayoutMode: Left;
@@ -76,13 +89,18 @@ Group #InventoryHelpHints {
       TextTooltipStyle: $T.@ButtonTextTooltipStyle;
       Label {
         FlexWeight: 1;
-        Text: %client.inventory.action.drop;
+        Text: %server.custominventory.action.dropStack;
         Style: (...@HelpLabelStyle, HorizontalAlignment: End);
         Anchor: (Right: 10);
         HitTestVisible: false;
       }
-      $K.@KeyChip #DropKey {
-        @Text = "G";
+      $K.@KeyChip {
+        @Text = "SHIFT";
+        Anchor: (Height: 28, MinWidth: 32, Right: 7);
+        HitTestVisible: false;
+      }
+      $K.@BoundKeyChip #DropKey {
+        @Action = "DropItem";
         HitTestVisible: false;
       }
     }
@@ -114,8 +132,8 @@ Group #InventoryHelpHints {
         Anchor: (Right: 10);
         HitTestVisible: false;
       }
-      $K.@KeyChip #DropKey {
-        @Text = "G";
+      $K.@BoundKeyChip #DropKey {
+        @Action = "DropItem";
         HitTestVisible: false;
       }
     }

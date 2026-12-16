@@ -75,13 +75,17 @@ Button #UtilityWheel {
     Padding: 2;
     Style: @CenterStyle;
   }
-  Label #UtilityWheelInputBinding {
-    Anchor: (Left: 139, Top: 184, Width: 32, Height: 24);
-    Background: (TexturePath: "../Textures/SlotInputBindingBackground.png", Border: 4);
-    Padding: (Top: 1);
-    Style: (RenderBold: true, Alignment: Center, TextColor: #ffffe6, FontName: "Secondary", FontSize: 12);
-    Text: "Z";
+  Group {
+    Anchor: (Left: 75, Top: 184, Width: 160, Height: 24);
+    LayoutMode: Center;
     HitTestVisible: false;
+    Group #UtilityWheelInputBinding {
+      Anchor: (MinWidth: 32, Height: 24);
+      Background: (TexturePath: "../Textures/SlotInputBindingBackground.png", Border: 4);
+      Padding: (Horizontal: 6);
+      LayoutMode: CenterMiddle;
+      HotkeyLabel { InputBindingKey: "ShowUtilitySlotSelector"; HitTestVisible: false; }
+    }
   }
   Group #UtilityWheelOverlay { Anchor: (Full: 0); Background: "Textures/ItemSlotSelectorBackground.png"; HitTestVisible: false; }
 

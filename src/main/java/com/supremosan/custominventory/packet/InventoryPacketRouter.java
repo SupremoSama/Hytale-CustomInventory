@@ -10,10 +10,7 @@ import com.hypixel.hytale.protocol.packets.interface_.SetPage;
 import com.hypixel.hytale.protocol.packets.player.SetGameMode;
 import com.hypixel.hytale.protocol.packets.inventory.DropItemStack;
 import com.hypixel.hytale.protocol.packets.inventory.SmartMoveItemStack;
-import com.hypixel.hytale.protocol.packets.window.ClientOpenWindow;
-import com.hypixel.hytale.protocol.packets.window.CloseWindow;
 import com.hypixel.hytale.protocol.packets.window.OpenWindow;
-import com.hypixel.hytale.protocol.packets.window.WindowType;
 
 import java.util.Objects;
 import java.util.ArrayDeque;
@@ -22,7 +19,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class InventoryPacketRouter<K> implements AutoCloseable {
     public static final String INVENTORY_PAGE_KEY = "com.supremosan.custominventory.ui.InventoryShellPage";
@@ -42,19 +38,7 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
     public interface Actions<K> {
         boolean enqueue(K connection, Runnable task);
 
-        default boolean enqueue(K connection, Runnable task, Runnable discarded) {
-            return enqueue(connection, task);
-        }
-
-        boolean isInventoryOpen(K connection);
-
-        void openInventory(K connection);
-
         void closeInventory(K connection);
-
-        void closeWindowZero(K connection);
-
-        void relinquishInventory(K connection);
 
         void handleCustomPageInput(K connection, CustomPageEvent event);
 
@@ -126,32 +110,6 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
                 return enqueue(connection, key, state, () -> actions.handleCustomPageInput(connection, event));
             }
         }
-        if (packet instanceof ClientOpenWindow open) {
-            if (open.type == WindowType.PocketCrafting && gameModes.get(key) == GameMode.Adventure) {
-                var state = connections.computeIfAbsent(key, ignored -> new ConnectionState());
-
-                if (!active) {
-                    connections.remove(key, state);
-                    return false;
-                }
-                return enqueueRedirect(connection, key, state);
-            }
-
-            var state = connections.get(key);
-            if (state != null) {
-                state.epoch.incrementAndGet();
-                enqueue(connection, key, state, () -> actions.relinquishInventory(connection));
-            }
-            return false;
-        }
-
-        if (packet instanceof CloseWindow close && close.id == 0 && gameModes.get(key) == GameMode.Adventure) {
-            var state = connections.get(key);
-            if (state != null && state.redirectAccepted) {
-                return enqueue(connection, key, state, () -> actions.closeWindowZero(connection));
-            }
-        }
-
         return false;
     }
 
@@ -240,60 +198,19 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
         long epoch = state.epoch.get();
         return actions.enqueue(connection, () -> {
             if (active && connections.get(key) == state && state.epoch.get() == epoch) task.run();
-        }, () -> { });
-    }
-
-    private boolean enqueueRedirect(K connection, IdentityKey<K> key, ConnectionState state) {
-        synchronized (state) {
-            return submitRedirect(connection, key, state);
-        }
-    }
-
-    private boolean submitRedirect(K connection, IdentityKey<K> key, ConnectionState state) {
-        if (!active || gameModes.get(key) != GameMode.Adventure) {
-            if (!state.redirectAccepted) connections.remove(key, state);
-            return false;
-        }
-        long epoch = state.epoch.get();
-        PendingRedirect request;
-        while (true) {
-            var pending = state.pendingRedirect.get();
-            if (pending != null && pending.epoch == epoch) return active && gameModes.get(key) == GameMode.Adventure;
-            request = new PendingRedirect(epoch);
-            if (state.pendingRedirect.compareAndSet(pending, request)) break;
-        }
-        var queuedRequest = request;
-        boolean queued;
-        try {
-            queued = actions.enqueue(connection, () -> {
-                try {
-                    if (!active || connections.get(key) != state || state.epoch.get() != epoch
-                            || state.pendingRedirect.get() != queuedRequest
-                            || gameModes.get(key) != GameMode.Adventure) return;
-                    if (actions.isInventoryOpen(connection)) actions.closeInventory(connection);
-                    else actions.openInventory(connection);
-                } finally {
-                    state.pendingRedirect.compareAndSet(queuedRequest, null);
-                }
-            }, () -> state.pendingRedirect.compareAndSet(queuedRequest, null));
-        } catch (RuntimeException | Error failure) {
-            rollbackRejectedRedirect(key, state, queuedRequest);
-            throw failure;
-        }
-        if (queued) state.redirectAccepted = true;
-        else rollbackRejectedRedirect(key, state, queuedRequest);
-        return queued && active && gameModes.get(key) == GameMode.Adventure;
-    }
-
-    private void rollbackRejectedRedirect(IdentityKey<K> key, ConnectionState state, PendingRedirect request) {
-        state.pendingRedirect.compareAndSet(request, null);
-        if (!state.redirectAccepted) connections.remove(key, state);
+        });
     }
 
     public void disconnect(K connection) {
         var key = new IdentityKey<>(Objects.requireNonNull(connection));
         connections.remove(key);
         gameModes.remove(key);
+    }
+
+    /** The client replaced the inventory page by itself, so no packet from the server reports it. */
+    public void relinquish(K connection) {
+        var state = connections.get(new IdentityKey<>(Objects.requireNonNull(connection)));
+        if (state != null) synchronized (state) { state.inventoryPageVisible = false; }
     }
 
     public void worldRemoval(K connection) {
@@ -319,15 +236,11 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
 
     private static final class ConnectionState {
         private final AtomicLong epoch = new AtomicLong();
-        private final AtomicReference<PendingRedirect> pendingRedirect = new AtomicReference<>();
-        private volatile boolean redirectAccepted;
         private volatile boolean inventoryPageVisible;
 
         private final Deque<Boolean> pageAcknowledgments = new ArrayDeque<>();
         private boolean legacyPageActive;
     }
-
-    private record PendingRedirect(long epoch) { }
 
     private static final class IdentityKey<K> {
         private final K value;

@@ -3,7 +3,21 @@ $G = "InventoryGridStyle.ui";
 $T = "TooltipStyle.ui";
 $Snd = "SoundStyle.ui";
 
-@HotkeyStyle = LabelStyle(FontSize: 12, RenderBold: true, TextColor: #919191, HorizontalAlignment: Center, VerticalAlignment: Center);
+// The key bound to a hotbar slot, like InGame/Hud/HotKey.ui. HotkeyLabel has a fixed white text style, so a grey mask
+// gives it the colour of the game's hotbar. No MaxWidth on the badge: it would stretch to that width.
+@HotbarKey = Group {
+  @Action = "";
+
+  LayoutMode: Left;
+  HitTestVisible: false;
+  Group {
+    Anchor: (Height: 18, MinWidth: 18);
+    Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4);
+    Padding: (Horizontal: 5);
+    LayoutMode: CenterMiddle;
+    HotkeyLabel { InputBindingKey: @Action; MaskTexturePath: "Textures/HotKeyTextMask.png"; HitTestVisible: false; }
+  }
+};
 
 $C.@Container #InventoryPanel {
   @ContentPadding = Padding(Full: 15);
@@ -21,24 +35,16 @@ $C.@Container #InventoryPanel {
       Style: (FontSize: 12, TextColor: #e6be65, HorizontalAlignment: End, VerticalAlignment: Center, ShrinkTextToFit: true);
       Visible: false;
     }
-    Button #InventoryDropAllButton {
-      Anchor: (Width: 40, Right: 4);
-      NavOrder: 0;
-      TextTooltipStyle: $T.@ButtonTextTooltipStyle;
-      Style: (Sounds: $Snd.@ButtonsSmall);
-      Group { Anchor: (Width: 24, Height: 24); Background: "Textures/TakeAll.png"; }
-    }
     Button #InventoryAutoRefillButton {
       Anchor: (Width: 48, Right: 0);
-      NavOrder: 1;
+      NavOrder: 0;
       TextTooltipStyle: $T.@ButtonTextTooltipStyle;
       Style: (Sounds: $Snd.@ButtonsSmall);
       Group { Anchor: (Width: 20, Height: 20); Background: "Textures/AutoRefillHotbarIcon.png"; }
     }
     Button #InventorySortButton {
       Anchor: (Width: 48, Right: 4);
-      NavOrder: 2;
-      TooltipText: %client.inventory.button.autoSort.tooltip;
+      NavOrder: 1;
       TextTooltipStyle: $T.@ButtonTextTooltipStyle;
       Style: (Sounds: $Snd.@ButtonsSmall);
       Group { Anchor: (Width: 24, Height: 24); Background: "Textures/AutoSortIcon.png"; }
@@ -76,15 +82,15 @@ $C.@Container #InventoryPanel {
           Group #HotbarKeys {
             Anchor: (Full: 0);
             HitTestVisible: false;
-            Label { Anchor: (Left: 4, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "1"; }
-            Label { Anchor: (Left: 80, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "2"; }
-            Label { Anchor: (Left: 156, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "3"; }
-            Label { Anchor: (Left: 232, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "4"; }
-            Label { Anchor: (Left: 308, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "5"; }
-            Label { Anchor: (Left: 384, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "6"; }
-            Label { Anchor: (Left: 460, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "7"; }
-            Label { Anchor: (Left: 536, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "8"; }
-            Label { Anchor: (Left: 612, Top: 4, Width: 18, Height: 18); Background: (TexturePath: "Textures/HotKeyBackground.png", Border: 4); Padding: (Horizontal: 5); Style: @HotkeyStyle; Text: "9"; }
+            @HotbarKey { @Action = "HotbarSlot1"; Anchor: (Left: 4, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot2"; Anchor: (Left: 80, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot3"; Anchor: (Left: 156, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot4"; Anchor: (Left: 232, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot5"; Anchor: (Left: 308, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot6"; Anchor: (Left: 384, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot7"; Anchor: (Left: 460, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot8"; Anchor: (Left: 536, Top: 6, Width: 74, Height: 18); }
+            @HotbarKey { @Action = "HotbarSlot9"; Anchor: (Left: 612, Top: 6, Width: 74, Height: 18); }
           }
           Group #ActiveHotbarSlot {
             Anchor: (Left: -17, Top: -17, Width: 112, Height: 112);

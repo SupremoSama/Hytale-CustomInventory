@@ -9,12 +9,13 @@ A redesigned, extensible player inventory for Hytale, with an extra **Gear** pan
 * Replaces the Adventure-mode inventory (opened with the usual inventory key) with a single, unified screen
 * Player panel with character preview, health, stamina, mana and defense
 * Armor slots with an **eye toggle** on each piece to show or hide it on your character, while keeping its stats
-* Utility slot with a quick-select wheel (**Z**)
+* Utility slot with a quick-select wheel
 * Built-in pages:
   * **Pocket Crafting**
   * **Collected Memories**
   * **Backpack**
-* Inventory actions: sort items, drop stacks, drop every stack of a type, take all, deposit all and quick stack
+* Inventory actions: sort items, drop stacks, take all, deposit all and quick stack
+* Keys while it is open: **Tab** closes it, **T** sorts, **G** drops one of the hovered item, **Shift + G** drops the whole stack and **Z** opens the utility wheel (these keys cannot be rebound)
 * Full mouse and gamepad support, with automatic, keyboard or controller button prompts
 
 You can also open the inventory at any time with:

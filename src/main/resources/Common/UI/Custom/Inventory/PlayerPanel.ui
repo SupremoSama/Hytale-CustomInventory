@@ -91,18 +91,19 @@ $C.@DecoratedContainer #PlayerPanel {
           Padding: 2;
           Style: $G.@UtilityGridStyle;
         }
-        Button #UtilitySlotInputBinding {
-          Anchor: (Left: 174, Bottom: -14, Width: 32, Height: 24);
-          Background: (TexturePath: "Textures/SlotInputBindingBackground.png", Border: 4);
-          Padding: (Top: 1);
-          TooltipText: "Utility items";
-          TextTooltipStyle: $T.@ButtonTextTooltipStyle;
-          Style: (Default: (), Hovered: (), Pressed: ());
-          Label #UtilityBindingLabel {
-            Anchor: (Full: 0);
-            Style: (RenderBold: true, Alignment: Center, TextColor: #ffffe6, FontName: "Secondary", FontSize: 12);
-            Text: "Z";
-            HitTestVisible: false;
+        // Centred under the slot, so the chip can grow with the name of the bound key.
+        Group {
+          Anchor: (Left: 110, Bottom: -14, Width: 160, Height: 24);
+          LayoutMode: Center;
+          Button #UtilitySlotInputBinding {
+            Anchor: (MinWidth: 32, Height: 24);
+            Background: (TexturePath: "Textures/SlotInputBindingBackground.png", Border: 4);
+            Padding: (Horizontal: 6);
+            LayoutMode: CenterMiddle;
+            TooltipText: "Utility items";
+            TextTooltipStyle: $T.@ButtonTextTooltipStyle;
+            Style: (Default: (), Hovered: (), Pressed: ());
+            HotkeyLabel { InputBindingKey: "ShowUtilitySlotSelector"; HitTestVisible: false; }
           }
         }
       }

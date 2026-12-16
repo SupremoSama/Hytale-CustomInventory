@@ -3,6 +3,7 @@ package com.supremosan.custominventory.inventory;
 import com.hypixel.hytale.event.EventRegistration;
 import com.hypixel.hytale.protocol.PickupLocation;
 import com.hypixel.hytale.protocol.packets.interface_.CustomUIEventBindingType;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.inventory.InventoryUtils;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
@@ -66,6 +67,8 @@ public final class NativeInventoryContent implements InventoryContent {
     private final Map<DragKey, InventorySelection> dragOrigins = new HashMap<>();
     private final Map<DragKey, PendingRemoval> pendingRemovals = new HashMap<>();
     private InventorySelection hoveredSelection;
+    private NativeInventorySection pointerSection;
+    private int pointerSlot;
     private InventorySelection dropButtonSelection;
     private Boolean dropDisabled;
     private String dropTooltip;
@@ -86,6 +89,8 @@ public final class NativeInventoryContent implements InventoryContent {
     private final Set<SweepSlot> shiftSwept = new java.util.HashSet<>();
 
     private boolean rightDragSession;
+    /** The carried items were placed one by one, so the drop that the client still sends has nothing left to move. */
+    private boolean placedOneByOne;
 
     public NativeInventoryContent() {
         this(resolveRegistry());
@@ -119,6 +124,7 @@ public final class NativeInventoryContent implements InventoryContent {
         endSweep();
         shiftSourceGesture = false;
         releasedSources.clear();
+        placedOneByOne = false;
         hoveredSelection = null;
         dragOrigins.clear();
         displayedDescriptions.clear();
@@ -131,6 +137,61 @@ public final class NativeInventoryContent implements InventoryContent {
 
     public void refresh(InventoryContext context, UICommandBuilder commands, String selector) {
         render(context, commands, null, selector);
+    }
+
+    /** Whether the player carries an item on the cursor. */
+    public boolean isDragging() { return dragOrigin != null; }
+
+    /** Whether the mouse is over a slot that holds an item, so that a click picks it up. */
+    public boolean isPointerOnItem() {
+        var container = pointerSection == null ? null : displayedContainers.get(pointerSection);
+        return InventoryOperations.validSlot(container, pointerSlot)
+                && !ItemStack.isEmpty(container.getItemStack((short) pointerSlot));
+    }
+
+    /** Empties the slot under the mouse on the client only, which is what takes its tooltip down. */
+    public boolean hidePointedItem(UICommandBuilder commands, String selector) {
+        if (!isPointerOnItem()) return false;
+        var snapshot = displayed.get(pointerSection);
+        if (snapshot == null || pointerSlot >= snapshot.length) return false;
+        if (pointerSection == NativeInventorySection.UTILITY) {
+            var empty = new ItemGridSlot[]{new ItemGridSlot()};
+            commands.set(selector + " " + grid(pointerSection) + ".Slots", empty);
+            commands.set(selector + " #PlayerPanelHost #UtilityWheelCenterGrid.Slots", empty);
+            for (int index = 0; index < UtilitySlotSelector.DISPLAYED_SLOTS; index++)
+                commands.set(selector + " #PlayerPanelHost #UtilityChoiceGrid" + index + ".Slots", empty);
+            return true;
+        }
+        var slots = new ItemGridSlot[snapshot.length];
+        for (int slot = 0; slot < slots.length; slot++)
+            slots[slot] = slot == pointerSlot ? new ItemGridSlot() : InventoryDisplay.slot(snapshot[slot]);
+        commands.set(selector + " " + grid(pointerSection) + ".Slots", slots);
+        return true;
+    }
+
+    public String pointerForLog() { return pointerSection + ":" + pointerSlot + " item=" + isPointerOnItem(); }
+
+    private void trackPointer(InventoryContentEvent event) {
+        String action = event.action() == null ? "" : event.action();
+        boolean wheel = action.startsWith("UtilityWheel");
+        switch (action) {
+            case "HoverSource", "UnhoverSource", "DragSource", "DragPress", "Drop",
+                 "UtilityWheelHover", "UtilityWheelUnhover", "UtilityWheelDragSource", "UtilityWheelDragPress", "UtilityWheelDrop" -> {
+                var section = wheel ? NativeInventorySection.UTILITY : NativeInventorySection.parse(event.payload());
+                var slots = section == null ? null : displayed.get(section);
+                if (slots == null || event.slotIndex() == null) return;
+                int slot = wheel ? UtilitySlotProjection.wheelIndex(event.payload(), event.slotIndex(), slots.length)
+                        : section == NativeInventorySection.UTILITY ? displayedUtilitySlot : event.slotIndex();
+                if (!action.startsWith("Unhover") && !action.endsWith("Unhover")) {
+                    pointerSection = section;
+                    pointerSlot = slot;
+                } else if (pointerSection == section && pointerSlot == slot) {
+                    // Leaving the source slot can be reported after the drop on another slot: keep the newer one.
+                    pointerSection = null;
+                }
+            }
+            default -> { }
+        }
     }
 
     public boolean hasPendingReleasedSources() {
@@ -235,9 +296,10 @@ public final class NativeInventoryContent implements InventoryContent {
         commands.set(selector + " #InventoryPanelHost #InventoryStatus.Text",
                 status.isBlank() ? "" : InventoryText.get(context.playerRef().getLanguage(), status));
         commands.set(selector + " #InventoryPanelHost #InventoryStatus.Visible", !status.isBlank());
+        // The key is fixed in InventoryShellPage, so this does not show the one bound in the game settings.
+        commands.set(selector + " #InventoryPanelHost #InventorySortButton.TooltipText",
+                Message.translation("server.custominventory.tooltip.sort_storage").param("key", "T"));
         if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventorySortButton", "Sort", "", false);
-        commands.set(selector + " #InventoryPanelHost #InventoryDropAllButton.TooltipText", InventoryText.get(context.playerRef().getLanguage(), "tooltip.drop_all"));
-        if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventoryDropAllButton", "DropAll", "", false);
         commands.set(selector + " #InventoryPanelHost #InventoryAutoRefillButton.TooltipText",
                 AutoRefillHotbar.tooltip(AutoRefillHotbar.enabled(context)));
         if (events != null) events.bind(CustomUIEventBindingType.Activating, "#InventoryPanelHost #InventoryAutoRefillButton", "ToggleAutoRefill", "", false);
@@ -358,6 +420,18 @@ public final class NativeInventoryContent implements InventoryContent {
 
     @Override
     public void handleEvent(InventoryContext context, InventoryContentEvent event) {
+        trackPointer(event);
+        if (event.action() != null) switch (event.action()) {
+            case "DragPress", "UtilityWheelDragPress", "DragSource", "UtilityWheelDragSource", "CancelDrag", "QuickMove" -> placedOneByOne = false;
+            case "Drop", "UtilityWheelDrop", "DropOutside" -> {
+                if (placedOneByOne) {
+                    placedOneByOne = false;
+                    finishRightSweep();
+                    return;
+                }
+            }
+            default -> { }
+        }
         if (event.mouseButton() != null && !event.rightMouseButton() && !isLeftButton(event)) {
             boolean slotClick = switch (event.action() == null ? "" : event.action()) {
                 case "DragSource", "UtilityWheelDragSource", "DragPress", "UtilityWheelDragPress",
@@ -399,7 +473,8 @@ public final class NativeInventoryContent implements InventoryContent {
             if (completeSourceRelease(context, event)) {
                 return;
             }
-            if (event.drag() != null && event.drag().rightDrag()) {
+            // A left click places the whole stack, also when a right click picked it up.
+            if (event.drag() != null && event.drag().rightDrag() && !isLeftButton(event)) {
                 return;
             }
             if (context == null) return;
@@ -454,9 +529,16 @@ public final class NativeInventoryContent implements InventoryContent {
         }
         if ("DropSelected".equals(event.action()) || "DropHovered".equals(event.action())) {
             reconcileRemovals();
-            var source = hoveredSelection != null ? hoveredSelection : dropButtonSelection;
-            if (source == null) source = dragOrigin;
-            if (source == null) source = selection;
+            InventorySelection source;
+            if ("DropHovered".equals(event.action()) && pointerSection != null) {
+                // Not the last hover: the client sends no new one while the pointer stays on the slot.
+                source = InventorySelection.capture(pointerSection, displayedContainers.get(pointerSection), pointerSlot);
+                if (source == null) return;
+            } else {
+                source = hoveredSelection != null ? hoveredSelection : dropButtonSelection;
+                if (source == null) source = dragOrigin;
+                if (source == null) source = selection;
+            }
             if (source == null && event.payload() != null && !event.payload().isBlank()) {
                 try {
                     String[] parts = event.payload().split(":");
@@ -495,14 +577,16 @@ public final class NativeInventoryContent implements InventoryContent {
             dragOrigin = null;
             shiftSourceGesture = false;
             rightDragSession = false;
-            hoveredSelection = null;
-            dropButtonSelection = null;
-            dragOrigins.clear();
+            if (dropQty < source.quantity()) {
+                // The rest stays under the pointer; reconcileRemovals updates its quantity.
+                hoveredSelection = source;
+                dropButtonSelection = source;
+            } else {
+                hoveredSelection = null;
+                dropButtonSelection = null;
+                dragOrigins.clear();
+            }
             endSweep();
-            return;
-        }
-        if ("DropAll".equals(event.action())) {
-            dropAllOfType(context);
             return;
         }
         if ("ToggleAutoRefill".equals(event.action())) {
@@ -595,7 +679,8 @@ public final class NativeInventoryContent implements InventoryContent {
             if (rightSweep && !sweepVisited.add(destinationKey)) return;
         } else if ("Drop".equals(action)) {
             endSweep();
-            if (dragOrigin == null && dragOrigins.isEmpty()) return;
+            // Without a hover on the source slot there is no captured origin, but the event names the source.
+            if (dragOrigin == null && dragOrigins.isEmpty() && (event.drag() == null || event.drag().sectionId() == null)) return;
         }
         if ("DragSource".equals(action)) {
             reconcileRemovals();
@@ -776,13 +861,14 @@ public final class NativeInventoryContent implements InventoryContent {
                 case DENIED, DROP_FAILED -> "status.cannot_change";
             };
         } finally {
+            if ("DropOne".equals(action)) placedOneByOne = dragOrigin == null;
             selection = dragOrigin;
             if (dragOrigin == null) {
                 shiftSourceGesture = false;
                 dragOrigins.clear();
                 rightDragSession = false;
             }
-            if (isDrop) {
+            if (isDrop || release) {
                 finishRightSweep();
                 rightDragSession = false;
             }
@@ -1151,45 +1237,6 @@ public final class NativeInventoryContent implements InventoryContent {
         }
     }
 
-    private void dropAllOfType(InventoryContext context) {
-        reconcileRemovals();
-        var source = hoveredSelection != null ? hoveredSelection : dropButtonSelection;
-        if (source == null) {
-            status = "status.drop_all_hover";
-            return;
-        }
-        if (InventoryOperations.locked(context.ref(), context.store())) {
-            status = "status.locked";
-            return;
-        }
-        String itemId = source.itemId();
-        boolean failed = false;
-        for (var section : List.of(NativeInventorySection.STORAGE, NativeInventorySection.HOTBAR, NativeInventorySection.BACKPACK)) {
-            var container = displayedContainers.get(section);
-            if (container == null) continue;
-            for (short slot = 0; slot < container.getCapacity(); slot++) {
-                var stack = container.getItemStack(slot);
-                if (ItemStack.isEmpty(stack) || !itemId.equals(stack.getItemId())) continue;
-                var captured = InventorySelection.capture(section, container, slot);
-                if (captured == null || hasPendingMove(captured)) continue;
-                if (InventoryOperations.drop(context.ref(), context.store(), captured, captured.quantity())
-                        == InventoryOperations.Result.SUBMITTED) {
-                    pendingRemovals.put(new DragKey(section.id(), slot), new PendingRemoval(captured, captured.quantity(), System.nanoTime()));
-                    releasedSources.add(section);
-                } else failed = true;
-            }
-        }
-        status = failed ? "status.drop_all_failed" : "";
-        selection = null;
-        dragOrigin = null;
-        shiftSourceGesture = false;
-        hoveredSelection = null;
-        dropButtonSelection = null;
-        dragOrigins.clear();
-        endSweep();
-        context.requestRefresh();
-    }
-
     static boolean completesShiftSourceRelease(boolean shiftAtPress, Boolean shiftAtRelease,
                                                boolean rightButton, boolean sameSourceSlot) {
         return !rightButton && sameSourceSlot && (shiftAtPress || Boolean.TRUE.equals(shiftAtRelease));
@@ -1325,8 +1372,13 @@ public final class NativeInventoryContent implements InventoryContent {
             }
             var remaining = before.afterRemoval(current, entry.getValue().quantity());
             if (ItemStack.isEmpty(current) && before.quantity() > entry.getValue().quantity()) return true;
-            if (remaining == null && !ItemStack.isEmpty(current)) return true;
             var heldBefore = entry.getValue().heldBefore();
+            if (remaining == null && !ItemStack.isEmpty(current)) {
+                // Swapped with the item of the target slot, so nothing is held any more.
+                if (heldBefore != null && heldBefore.sameSnapshot(dragOrigin) && !before.itemId().equals(current.getItemId()))
+                    consumeHeld(entry.getValue().quantity());
+                return true;
+            }
             if (heldBefore != null) {
                 if (heldBefore.sameSnapshot(dragOrigin)) {
                     int removed = before.quantity() - (ItemStack.isEmpty(current) ? 0 : current.getQuantity());

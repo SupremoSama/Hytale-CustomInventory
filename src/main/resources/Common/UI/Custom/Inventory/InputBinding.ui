@@ -1,5 +1,5 @@
 
-@KeyLabelStyle = LabelStyle(HorizontalAlignment: Center, VerticalAlignment: Center, RenderBold: true, RenderUppercase: true, FontName: "Secondary", TextColor: #ccd8e8, FontSize: 14);
+@KeyLabelStyle = LabelStyle(HorizontalAlignment: Center, VerticalAlignment: Center, RenderBold: true, RenderUppercase: true, TextColor: #ccd8e8, FontSize: 12);
 @MouseLeftClick = PatchStyle(TexturePath: "Textures/InputIconMouseLeftClick.png");
 @MouseRightClick = PatchStyle(TexturePath: "Textures/InputIconMouseRightClick.png");
 @MouseMiddleClick = PatchStyle(TexturePath: "Textures/InputIconMouseMiddleClick.png");
@@ -12,4 +12,16 @@
   LayoutMode: CenterMiddle;
   Background: (TexturePath: "Textures/InputBinding.png", Border: 6);
   Label { Text: @Text; Style: @KeyLabelStyle; }
+};
+
+// Shows the key the player has bound to a client action. @Action is the name in the client's
+// settings.bindings.* texts; the client shows a name it does not know as plain text.
+@BoundKeyChip = Group {
+  @Action = "";
+
+  Anchor: (Height: 28, MinWidth: 32);
+  Padding: (Horizontal: 6);
+  LayoutMode: CenterMiddle;
+  Background: (TexturePath: "Textures/InputBinding.png", Border: 6);
+  HotkeyLabel { InputBindingKey: @Action; HitTestVisible: false; }
 };
