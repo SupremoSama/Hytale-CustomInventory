@@ -80,6 +80,20 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private int dropPresses;
     private boolean dropWaiting;
     private long lastShiftNanos;
+    /*
+     * A Shift-drag (see NativeInventoryContent) ends when Shift is let go. The client reports no release of the mouse
+     * button, but while Shift is held the focused key field gets a KeyDown repeat every few dozen milliseconds.
+     */
+    private static final long SHIFT_REPEAT_GAP_MILLIS = 150;
+    private static final long SHIFT_FIRST_REPEAT_MILLIS = 1050; // Windows' longest repeat delay is one second
+    private static final long SWEEP_FOCUS_GRACE_MILLIS = 200;
+    private static final long SWEEP_CHECK_MILLIS = 50;
+    private long shiftKeyNanos;
+    private boolean shiftKeyRepeat;
+    private long shiftRepeatNanos;
+    private long keyFieldMountNanos;
+    private long sweepStartNanos;
+    private int sweepWatch;
     // The client keeps an item tooltip on screen when the server closes the page while the mouse is on the item.
     private static final long CLOSE_DELAY_MILLIS = 50;
     private boolean closing;
@@ -723,6 +737,10 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     if (UtilitySlotSelector.HOVER.equals(event.contentAction)) {
                         var index = UtilitySlotSelector.parseSlot(event.payload);
                         if (index != null && index >= 0) inventoryPanels.observeUtilityHover(index, false);
+                        else if (index != null) inventoryPanels.leaveUtilityWheel(); // the clear button
+                    } else if (UtilitySlotSelector.CLOSE.equals(event.contentAction)
+                            || UtilitySlotSelector.SELECT.equals(event.contentAction)) {
+                        inventoryPanels.leaveUtilityWheel();
                     } else if (UtilitySlotSelector.HOVER_CENTER.equals(event.contentAction)
                             || UtilitySlotSelector.OPEN.equals(event.contentAction)) {
                         inventoryPanels.observeUtilityHover(null, true);
@@ -820,6 +838,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         if (dismissed || !isActive(ref, store) || !remainInAdventure(ref, store)) return;
         boolean opening = !playerPanel.isUtilityWheelOpen();
         if (opening) inventoryPanels.observeUtilityHover(null, true);
+        else inventoryPanels.leaveUtilityWheel();
         playerPanel.handleEvent(activeContext, new InventoryContentEvent(
                 opening ? UtilitySlotSelector.OPEN : UtilitySlotSelector.CLOSE, "", null));
         var commands = new UICommandBuilder();
@@ -830,6 +849,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     /** AutoFocus only works when the field is mounted, so a new field is also how it gets the focus back. */
     private void mountKeyField(UICommandBuilder commands, UIEventBuilder events) {
+        keyFieldMountNanos = System.nanoTime();
         commands.append(KEY_FIELD_HOST, "Inventory/KeyCatcher.ui");
         String mount = Integer.toString(++keyFieldMount);
         var field = new InventoryEventBindings(events, KEY_FIELD_HOST, INVENTORY_PANELS, pageInstanceId);
@@ -849,7 +869,15 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                 // The client keeps a carried item on the cursor, so do not change its slot meanwhile.
                 boolean dragging = carrying || inventoryPanels.isDragging();
                 switch (event.keycode) {
-                    case LEFT_SHIFT, RIGHT_SHIFT -> lastShiftNanos = System.nanoTime();
+                    case LEFT_SHIFT, RIGHT_SHIFT -> {
+                        long now = System.nanoTime();
+                        lastShiftNanos = now;
+                        // The interval between repeats, so that a slow repeat rate does not end a drag.
+                        if (repeat && shiftKeyRepeat && now - shiftKeyNanos < TimeUnit.MILLISECONDS.toNanos(500))
+                            shiftRepeatNanos = now - shiftKeyNanos;
+                        shiftKeyNanos = now;
+                        shiftKeyRepeat = repeat;
+                    }
                     case (int) 'g' -> { if (!repeat && !dragging) dropKeyPressed(ref, store); }
                     case (int) 't' -> {
                         if (repeat || dragging) return;
@@ -862,7 +890,15 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     case (int) 'e' -> { if (!repeat && !dragging) backpackKey("PutAll"); }
                     case (int) 'r' -> { if (!repeat && !dragging) backpackKey("QuickStack"); }
                     case (int) 'z' -> { if (!repeat) toggleUtilityWheel(ref, store); }
-                    default -> { }
+                    // Number keys over a slot swap it with that hotbar slot. Only the digits: the field gets raw keys, so
+                    // a hotbar slot bound to something else in the game settings cannot be followed.
+                    default -> {
+                        if (event.keycode >= '1' && event.keycode <= '9' && !repeat && !dragging) {
+                            inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("HotbarKey",
+                                    Integer.toString(event.keycode - '1'), null));
+                            requestRefresh();
+                        }
+                    }
                 }
             }
             case "KeyFieldTyped" -> dropKeyTyped(ref, store, event.textValue);
@@ -945,7 +981,34 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         lastQuickMoveNanos = System.nanoTime();
         inventoryPanels.handleEvent(activeContext, new InventoryContentEvent("QuickMove",
                 Integer.toString(packet.fromSectionId), packet.fromSlotId));
+        if (inventoryPanels.isShiftSweeping()) {
+            sweepStartNanos = lastQuickMoveNanos;
+            watchShiftSweep(ref, store, ++sweepWatch);
+        }
         requestRefresh();
+    }
+
+    private void watchShiftSweep(Ref<EntityStore> ref, Store<EntityStore> store, int watch) {
+        Runnable check = () -> runOnWorld(store.getExternalData().getWorld(), () -> {
+            if (watch != sweepWatch || dismissed || closing || !isActive(ref, store) || !inventoryPanels.isShiftSweeping()) return;
+            if (!shiftStillHeld(System.nanoTime())) inventoryPanels.endShiftSweep();
+            else watchShiftSweep(ref, store, watch);
+        });
+        try {
+            CustomInventoryPlugin.get().getTaskRegistry().schedule(check, SWEEP_CHECK_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (IllegalStateException | RejectedExecutionException pluginStopped) {
+            inventoryPanels.endShiftSweep();
+        }
+    }
+
+    private boolean shiftStillHeld(long now) {
+        // The click took the focus from the key field, which hears no keys until it is mounted again.
+        if (keyFieldMountNanos < sweepStartNanos
+                || now - keyFieldMountNanos < TimeUnit.MILLISECONDS.toNanos(SWEEP_FOCUS_GRACE_MILLIS)) return true;
+        long limit = shiftKeyRepeat
+                ? Math.max(TimeUnit.MILLISECONDS.toNanos(SHIFT_REPEAT_GAP_MILLIS), shiftRepeatNanos * 2 + TimeUnit.MILLISECONDS.toNanos(50))
+                : TimeUnit.MILLISECONDS.toNanos(SHIFT_FIRST_REPEAT_MILLIS);
+        return shiftKeyNanos != 0 && now - shiftKeyNanos < limit;
     }
 
     private void sendPresentationUpdate(Ref<EntityStore> ref, Store<EntityStore> store, UICommandBuilder commands) {

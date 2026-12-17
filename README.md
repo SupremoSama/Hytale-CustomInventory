@@ -15,7 +15,7 @@ A redesigned, extensible player inventory for Hytale, with an extra **Gear** pan
   * **Collected Memories**
   * **Backpack**
 * Inventory actions: sort items, drop stacks, take all, deposit all and quick stack
-* Keys while it is open: **Tab** closes it, **T** sorts (the backpack too when it is shown), **Q** / **E** / **R** take all, deposit all and quick stack while the backpack is shown, **G** drops one of the hovered item, **Shift + G** drops the whole stack and **Z** opens the utility wheel (these keys cannot be rebound)
+* Keys while it is open: **Tab** closes it, **T** sorts (the backpack too when it is shown), **Q** / **E** / **R** take all, deposit all and quick stack while the backpack is shown, **G** drops one of the hovered item, **Shift + G** drops the whole stack **Z** opens the utility wheel and **1**–**9** over a slot swap it with that hotbar slot (these keys cannot be rebound)
 * Full mouse and gamepad support, with automatic, keyboard or controller button prompts
 
 You can also open the inventory at any time with:

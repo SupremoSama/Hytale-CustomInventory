@@ -88,6 +88,17 @@ public final class NativeInventoryContent implements InventoryContent {
 
     private final Set<SweepSlot> shiftSwept = new java.util.HashSet<>();
 
+    /*
+     * Shift + left press on an item: the client quick-moves that slot itself, then sends only hovers, which carry no
+     * button state. While the button stays down the server quick-moves each item the mouse enters, as the vanilla
+     * inventory does. The client reports no release of the button (SlotMouseDragCompleted never comes), so the page
+     * ends it when Shift is let go; any click, or a pause, also ends it.
+     */
+    private static final long SHIFT_SWEEP_IDLE_NANOS = TimeUnit.MILLISECONDS.toNanos(1500);
+    private boolean shiftSweep;
+    private long shiftSweepActivity;
+    private final Set<SweepSlot> shiftSweepVisited = new java.util.HashSet<>();
+
     private boolean rightDragSession;
     /** The carried items were placed one by one, so the drop that the client still sends has nothing left to move. */
     private boolean placedOneByOne;
@@ -122,6 +133,7 @@ public final class NativeInventoryContent implements InventoryContent {
         selection = null;
         dragOrigin = null;
         endSweep();
+        endShiftSweep();
         shiftSourceGesture = false;
         releasedSources.clear();
         placedOneByOne = false;
@@ -180,6 +192,7 @@ public final class NativeInventoryContent implements InventoryContent {
                 if (slots == null || event.slotIndex() == null) return;
                 int slot = wheel ? UtilitySlotProjection.wheelIndex(event.payload(), event.slotIndex(), slots.length)
                         : section == NativeInventorySection.UTILITY ? displayedUtilitySlot : event.slotIndex();
+                if ("UtilityWheelUnhover".equals(action)) return; // see leaveUtilityWheel
                 if (!action.startsWith("Unhover") && !action.endsWith("Unhover")) {
                     pointerSection = section;
                     pointerSlot = slot;
@@ -419,6 +432,7 @@ public final class NativeInventoryContent implements InventoryContent {
     @Override
     public void handleEvent(InventoryContext context, InventoryContentEvent event) {
         trackPointer(event);
+        trackShiftSweep(context, event);
         if (event.action() != null) switch (event.action()) {
             case "DragPress", "UtilityWheelDragPress", "DragSource", "UtilityWheelDragSource", "CancelDrag", "QuickMove" -> placedOneByOne = false;
             case "Drop", "UtilityWheelDrop", "DropOutside" -> {
@@ -509,6 +523,7 @@ public final class NativeInventoryContent implements InventoryContent {
                     endSweep();
                 }
                 quickMove(context, sourceSection, event.slotIndex());
+                startShiftSweep(sourceSection, event.slotIndex());
             }
             return;
         }
@@ -523,6 +538,12 @@ public final class NativeInventoryContent implements InventoryContent {
         }
         if ("DropOutside".equals(event.action())) {
             dropOutside(context, event);
+            return;
+        }
+        if ("HotbarKey".equals(event.action())) {
+            try {
+                swapWithHotbar(context, Integer.parseInt(event.payload()));
+            } catch (NumberFormatException ignored) { }
             return;
         }
         if ("DropSelected".equals(event.action()) || "DropHovered".equals(event.action())) {
@@ -872,6 +893,97 @@ public final class NativeInventoryContent implements InventoryContent {
             }
             hoveredSelection = null;
         }
+    }
+
+    /**
+     * A hotbar key pressed over a slot, as in the vanilla inventory: the hovered item goes to that hotbar slot, swapping
+     * with what is there; over an empty slot the hotbar item comes to it instead.
+     */
+    private void swapWithHotbar(InventoryContext context, int hotbarSlot) {
+        if (context == null || pointerSection == null || dragOrigin != null) return;
+        reconcileRemovals();
+        var hotbar = displayedContainers.get(NativeInventorySection.HOTBAR);
+        var hovered = displayedContainers.get(pointerSection);
+        if (!InventoryOperations.validSlot(hotbar, hotbarSlot) || !InventoryOperations.validSlot(hovered, pointerSlot)) return;
+        if (hovered == hotbar && pointerSlot == hotbarSlot) return;
+        InventorySelection source;
+        NativeInventorySection targetSection;
+        int targetSlot;
+        ItemContainer sourceContainer, targetContainer;
+        if (!ItemStack.isEmpty(hovered.getItemStack((short) pointerSlot))) {
+            source = InventorySelection.capture(pointerSection, hovered, pointerSlot);
+            targetSection = NativeInventorySection.HOTBAR;
+            targetSlot = hotbarSlot;
+            sourceContainer = hovered;
+            targetContainer = hotbar;
+        } else if (!ItemStack.isEmpty(hotbar.getItemStack((short) hotbarSlot))) {
+            source = InventorySelection.capture(NativeInventorySection.HOTBAR, hotbar, hotbarSlot);
+            targetSection = pointerSection;
+            targetSlot = pointerSlot;
+            sourceContainer = hotbar;
+            targetContainer = hovered;
+        } else return;
+        if (source == null) return;
+        if (hasPendingMove(source)) {
+            status = "status.pending";
+            return;
+        }
+        var result = moveRequest.move(context, source, targetSection, targetSlot, source.quantity(), sourceContainer, targetContainer);
+        status = switch (result) {
+            case SUBMITTED, SAME_SLOT -> "";
+            case LOCKED -> "status.locked";
+            default -> "status.cannot_change";
+        };
+        if (result == InventoryOperations.Result.SUBMITTED) {
+            releasedSources.add(pointerSection);
+            releasedSources.add(NativeInventorySection.HOTBAR);
+            hoveredSelection = null;
+            context.requestRefresh();
+        }
+    }
+
+    /** Whether a Shift-drag may still be quick-moving the items the mouse enters. */
+    public boolean isShiftSweeping() {
+        if (shiftSweep && System.nanoTime() - shiftSweepActivity >= SHIFT_SWEEP_IDLE_NANOS) endShiftSweep();
+        return shiftSweep;
+    }
+
+    private void trackShiftSweep(InventoryContext context, InventoryContentEvent event) {
+        String action = event.action() == null ? "" : event.action();
+        switch (action) {
+            case "HoverSource" -> {
+                if (dragOrigin != null || !isShiftSweeping()) return;
+                var section = NativeInventorySection.parse(event.payload());
+                if (section != null && section != NativeInventorySection.UTILITY && event.slotIndex() != null)
+                    continueShiftSweep(context, section, event.slotIndex());
+            }
+            case "", "UnhoverSource", "QuickMove" -> { }
+            // A click of any kind: the button went up before it.
+            default -> endShiftSweep();
+        }
+    }
+
+    private void startShiftSweep(NativeInventorySection section, int slot) {
+        shiftSweep = true;
+        shiftSweepActivity = System.nanoTime();
+        shiftSweepVisited.clear();
+        shiftSweepVisited.add(new SweepSlot(section, slot));
+    }
+
+    private void continueShiftSweep(InventoryContext context, NativeInventorySection section, int slot) {
+        shiftSweepActivity = System.nanoTime();
+        if (!shiftSweepVisited.add(new SweepSlot(section, slot))) return;
+        var container = displayedContainers.get(section);
+        if (!InventoryOperations.validSlot(container, slot) || ItemStack.isEmpty(container.getItemStack((short) slot))) return;
+        if (context == null || InventoryOperations.locked(context.ref(), context.store())) return;
+        quickMove(context, section, slot);
+    }
+
+    /** Ends the Shift-drag; the client sends nothing when the button goes up, so the page decides from Shift. */
+    public void endShiftSweep() {
+        if (!shiftSweep) return;
+        shiftSweep = false;
+        shiftSweepVisited.clear();
     }
 
     private boolean completeSourceRelease(InventoryContext context, InventoryContentEvent event) {
@@ -1338,6 +1450,22 @@ public final class NativeInventoryContent implements InventoryContent {
 
     public void observeUtilityHover(Integer index, boolean center) {
         observeHover(NativeInventorySection.UTILITY, 0, !center, index == null ? null : Integer.toString(index));
+        if (center || index == null) return;
+        // A wedge of the wheel, not its item grid: also the slot the number keys act on.
+        var snapshot = displayed.get(NativeInventorySection.UTILITY);
+        int actual = snapshot == null ? -1 : UtilitySlotProjection.wheelIndex(Integer.toString(index), 0, snapshot.length);
+        if (actual < 0 || actual >= snapshot.length) return;
+        pointerSection = NativeInventorySection.UTILITY;
+        pointerSlot = actual;
+    }
+
+    /**
+     * The wheel closed, or the mouse went onto its clear button. Leaving a wedge alone does not count: its item icon sits
+     * on top of it, so moving between the two can report the exit after the next enter.
+     */
+    public void leaveUtilityWheel() {
+        if (pointerSection != NativeInventorySection.UTILITY) return;
+        pointerSection = null;
     }
 
     private void observeHover(NativeInventorySection section, Integer visibleSlot, boolean wheel, String payload) {

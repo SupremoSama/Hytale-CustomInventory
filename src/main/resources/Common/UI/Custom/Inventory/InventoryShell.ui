@@ -26,12 +26,20 @@ Group #InventoryBackdrop {
 }
 
 Group #InventoryShell {
-  Anchor: (Width: 1831, Top: 0, Bottom: 20);
+  Anchor: (Left: 0, Right: 0, Top: 0, Bottom: 20);
   LayoutMode: Left;
 
-  // Vanilla width 1611 plus 110 on each side: the gear column on the left and a matching gap on the
-  // right keep the vanilla panels centred. The gear stays inside the shell, which it needs for clicks.
-  Group #ExtraEquipmentHost { Anchor: (Width: 110, Height: 362, Top: 231); }
+  // The UI scales with screen height, so the width it gets depends on the aspect ratio: about 1920
+  // at 16:9, 1728 at 16:10, 2560 at 21:9. The vanilla panels (1611) sit between two equal flexible
+  // sides, which centres them like the vanilla page. The gear column hangs at the inner edge of the
+  // left side, whose MinWidth keeps room for it: on a narrow screen (16:10) the panels move right
+  // instead of the gear going off screen. The gear stays inside the shell, which it needs for clicks.
+  Group #LeftSide {
+    FlexWeight: 1;
+    Anchor: (MinWidth: 110);
+    LayoutMode: Right;
+    Group #ExtraEquipmentHost { Anchor: (Width: 110, Height: 362, Top: 231); }
+  }
   Group #PlayerPanelHost {
     Anchor: (Width: 410, Height: 720, Top: 180);
     LayoutMode: Top;
@@ -57,10 +65,11 @@ Group #InventoryShell {
     Group #InventoryPanelHost { Anchor: (Height: 452, Top: 8); LayoutMode: Top; }
   }
   Group #AuxiliaryRegion {
-    Anchor: (Width: 410, Right: 110);
+    Anchor: (Width: 410);
     Group #AuxiliaryHost { Anchor: (Left: 0, Right: 0, Top: 180); LayoutMode: Top; }
     Group #AuxiliaryExtensions { Anchor: (Left: 0, Right: 0, Top: 180); }
   }
+  Group #RightSide { FlexWeight: 1; }
 }
 
 // Holds KeyCatcher.ui, the hidden text fields that report key presses.
