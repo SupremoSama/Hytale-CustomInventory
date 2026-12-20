@@ -1,0 +1,10 @@
+// Invisible: one empty slot under the whole screen, so the mouse rests on it.
+ItemGrid #TooltipSweep {
+  Anchor: (Full: 0);
+  SlotsPerRow: 1;
+  AreItemsDraggable: false;
+  RenderItemQualityBackground: false;
+  Padding: 0;
+
+  Style: (SlotSize: 4096, SlotIconSize: 1, SlotSpacing: 0);
+}

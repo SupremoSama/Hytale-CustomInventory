@@ -17,22 +17,43 @@ public final class ExtraEquipment extends InventoryComponent {
     public static final short HAT = 0, BACKPACK = 1, COLLAR = 2, BELT = 3;
     public static final short SLOT_COUNT = 4;
     public static final int SECTION_ID = -1060;
+    /** Section id of the tool slots of the equipped belt, a container that the belt's mod supplies. */
+    public static final int BELT_SECTION_ID = -1061;
     public static ComponentType<EntityStore, ExtraEquipment> TYPE;
     private static final ConcurrentHashMap<Short, Predicate<ItemStack>> ACCEPTS = new ConcurrentHashMap<>();
     public static final BuilderCodec<ExtraEquipment> CODEC = BuilderCodec
             .builder(ExtraEquipment.class, ExtraEquipment::new, InventoryComponent.CODEC)
             .append(new com.hypixel.hytale.codec.KeyedCodec<>("LegacyTrueBackpackMigrated", com.hypixel.hytale.codec.Codec.BOOLEAN),
                     (o, value) -> o.legacyTrueBackpackMigrated = value, o -> o.legacyTrueBackpackMigrated).add()
+            .append(new com.hypixel.hytale.codec.KeyedCodec<>("LegacyMigratedSlots", com.hypixel.hytale.codec.Codec.INTEGER),
+                    (o, value) -> o.legacyMigratedSlots = value == null ? 0 : value, o -> o.legacyMigratedSlots).add()
 
             .append(new com.hypixel.hytale.codec.KeyedCodec<>("HiddenSlots", com.hypixel.hytale.codec.Codec.INTEGER),
                     (o, value) -> o.hiddenSlots = value == null ? 0 : value, o -> o.hiddenSlots).add()
             .afterDecode(ExtraEquipment::configure).build();
     private boolean legacyTrueBackpackMigrated;
+    private int legacyMigratedSlots;
     private int hiddenSlots;
 
     private final ItemStack[] announced = new ItemStack[SLOT_COUNT];
+    /** Whether every slot was migrated at once, before each slot's mod migrated its own; see {@link #isLegacyMigrated}. */
     public boolean isLegacyTrueBackpackMigrated() { return legacyTrueBackpackMigrated; }
     public void markLegacyTrueBackpackMigrated() { legacyTrueBackpackMigrated = true; markChanged(); }
+
+    /**
+     * Whether the mod that fills {@code slot} has already moved this player's item from where TrueBackpack once kept
+     * it. Each mod migrates its own slot, so one mod finishing never stops another; a player that TrueBackpack
+     * migrated before the split counts as done for every slot.
+     */
+    public boolean isLegacyMigrated(short slot) {
+        return legacyTrueBackpackMigrated || validSlot(slot) && (legacyMigratedSlots & (1 << slot)) != 0;
+    }
+
+    public void markLegacyMigrated(short slot) {
+        if (!validSlot(slot) || isLegacyMigrated(slot)) return;
+        legacyMigratedSlots |= 1 << slot;
+        markChanged();
+    }
 
     public ExtraEquipment() { super(SLOT_COUNT); configure(); }
     public static ComponentType<EntityStore, ExtraEquipment> getComponentType() { return TYPE; }
@@ -75,6 +96,7 @@ public final class ExtraEquipment extends InventoryComponent {
         copy.inventory = new SimpleItemContainer((SimpleItemContainer) inventory);
         copy.configure();
         copy.legacyTrueBackpackMigrated = legacyTrueBackpackMigrated;
+        copy.legacyMigratedSlots = legacyMigratedSlots;
         copy.hiddenSlots = hiddenSlots;
         System.arraycopy(announced, 0, copy.announced, 0, SLOT_COUNT);
         copy.registerChangeEvent();

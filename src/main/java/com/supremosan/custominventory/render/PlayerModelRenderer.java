@@ -16,6 +16,7 @@ import com.hypixel.hytale.protocol.PlayerSkin;
 import com.hypixel.hytale.server.core.asset.type.model.config.Model;
 import com.hypixel.hytale.server.core.asset.type.model.config.ModelAsset;
 import com.hypixel.hytale.server.core.asset.type.model.config.ModelAttachment;
+import com.hypixel.hytale.server.core.asset.type.model.config.ModelParticle;
 import com.hypixel.hytale.server.core.cosmetics.CosmeticRegistry;
 import com.hypixel.hytale.server.core.cosmetics.CosmeticsModule;
 import com.hypixel.hytale.server.core.cosmetics.PlayerSkinPart;
@@ -55,6 +56,8 @@ public final class PlayerModelRenderer {
 
     private static final Map<UUID, Map<String, ModelAttachment>> ATTACHMENTS = new ConcurrentHashMap<>();
     private static final Map<UUID, List<ModelAttachment>> PREVIOUS_INJECTED = new ConcurrentHashMap<>();
+    private static final Map<UUID, Map<String, ModelParticle>> PARTICLES = new ConcurrentHashMap<>();
+    private static final Map<UUID, List<ModelParticle>> PREVIOUS_PARTICLES = new ConcurrentHashMap<>();
     private static final Map<UUID, String> BASE_MODEL_ASSETS = new ConcurrentHashMap<>();
 
     private static final Set<UUID> MODIFIED = ConcurrentHashMap.newKeySet();
@@ -89,6 +92,25 @@ public final class PlayerModelRenderer {
 
     public static ModelAttachment get(UUID player, String key) {
         var slots = ATTACHMENTS.get(player);
+        return slots == null ? null : slots.get(key);
+    }
+
+    public static void putParticle(UUID player, String key, ModelParticle particle) {
+        Objects.requireNonNull(particle, "particle");
+        var previous = PARTICLES.computeIfAbsent(player, ignored -> Collections.synchronizedMap(new LinkedHashMap<>()))
+                .put(key, particle);
+        if (!sameParticle(particle, previous)) requestRebuild(player, Mode.ATTACHMENTS);
+    }
+
+    public static void removeParticle(UUID player, String key) {
+        var slots = PARTICLES.get(player);
+        if (slots == null || slots.remove(key) == null) return;
+        PARTICLES.computeIfPresent(player, (ignored, current) -> current.isEmpty() ? null : current);
+        requestRebuild(player, Mode.ATTACHMENTS);
+    }
+
+    public static ModelParticle getParticle(UUID player, String key) {
+        var slots = PARTICLES.get(player);
         return slots == null ? null : slots.get(key);
     }
 
@@ -152,6 +174,8 @@ public final class PlayerModelRenderer {
     public static void onPlayerLeave(UUID player) {
         ATTACHMENTS.remove(player);
         PREVIOUS_INJECTED.remove(player);
+        PARTICLES.remove(player);
+        PREVIOUS_PARTICLES.remove(player);
         BASE_MODEL_ASSETS.remove(player);
         MODIFIED.remove(player);
         PENDING.remove(player);
@@ -160,6 +184,8 @@ public final class PlayerModelRenderer {
     public static void clear() {
         ATTACHMENTS.clear();
         PREVIOUS_INJECTED.clear();
+        PARTICLES.clear();
+        PREVIOUS_PARTICLES.clear();
         BASE_MODEL_ASSETS.clear();
         MODIFIED.clear();
         PENDING.clear();
@@ -170,15 +196,16 @@ public final class PlayerModelRenderer {
     private static void rebuild(Ref<EntityStore> ref, Store<EntityStore> store, UUID uuid, Mode mode) {
         if (!ref.isValid() || ref.getStore() != store || store.getComponent(ref, Player.getComponentType()) == null) return;
         var contributions = contributions(ref, store, uuid);
+        var particles = particleContributions(uuid);
 
         if (!MODIFIED.contains(uuid)) {
-            if (contributions.isEmpty()) return;
+            if (contributions.isEmpty() && particles.isEmpty()) return;
             mode = Mode.FULL;
         }
         boolean replaced;
         REBUILDING.set(true);
         try {
-            replaced = rebuildModel(ref, store, uuid, mode, contributions);
+            replaced = rebuildModel(ref, store, uuid, mode, contributions, particles);
         } catch (RuntimeException failure) {
             LOGGER.atWarning().withCause(failure).log("Player model rebuild failed for %s", uuid);
             return;
@@ -210,8 +237,14 @@ public final class PlayerModelRenderer {
         return result;
     }
 
+    private static List<ModelParticle> particleContributions(UUID uuid) {
+        var extras = PARTICLES.get(uuid);
+        if (extras == null) return List.of();
+        synchronized (extras) { return List.copyOf(extras.values()); }
+    }
+
     private static boolean rebuildModel(Ref<EntityStore> ref, Store<EntityStore> store, UUID uuid, Mode mode,
-                                        List<ModelAttachment> contributions) {
+                                        List<ModelAttachment> contributions, List<ModelParticle> particleContributions) {
         var modelComponent = store.getComponent(ref, ModelComponent.getComponentType());
         if (modelComponent == null) return false;
 
@@ -232,10 +265,17 @@ public final class PlayerModelRenderer {
         attachments.addAll(contributions);
         if (!contributions.isEmpty()) PREVIOUS_INJECTED.put(uuid, List.copyOf(contributions));
 
+        // Particles follow the same rule: drop what this renderer added last time, then add the current set.
+        List<ModelParticle> particles = new ArrayList<>(current.getParticles() == null ? List.of() : Arrays.asList(current.getParticles()));
+        var previousParticles = PREVIOUS_PARTICLES.remove(uuid);
+        if (previousParticles != null) removePreviousParticles(particles, previousParticles);
+        particles.addAll(particleContributions);
+        if (!particleContributions.isEmpty()) PREVIOUS_PARTICLES.put(uuid, particleContributions);
+
         MODIFIED.add(uuid);
-        if (hasSameRebuildState(current, attachments, body)) return false;
+        if (hasSameRebuildState(current, attachments, particles, body)) return false;
         store.replaceComponent(ref, ModelComponent.getComponentType(),
-                new ModelComponent(copyModelWithAttachments(current, attachments, body)));
+                new ModelComponent(copyModelWithAttachments(current, attachments, particles, body)));
         return true;
     }
 
@@ -264,6 +304,40 @@ public final class PlayerModelRenderer {
         }
     }
 
+    private static void removePreviousParticles(List<ModelParticle> current, List<ModelParticle> previous) {
+        for (var injected : previous) {
+            for (int index = 0; index < current.size(); index++) {
+                if (sameParticle(current.get(index), injected)) {
+                    current.remove(index);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static boolean sameParticle(ModelParticle left, ModelParticle right) {
+        if (left == right) return true;
+        return left != null && right != null
+                && Objects.equals(left.getSystemId(), right.getSystemId())
+                && left.getTargetEntityPart() == right.getTargetEntityPart()
+                && Objects.equals(left.getTargetNodeName(), right.getTargetNodeName())
+                && Objects.equals(left.getColor(), right.getColor())
+                && Float.compare(left.getScale(), right.getScale()) == 0
+                && Objects.equals(left.getPositionOffset(), right.getPositionOffset())
+                && Objects.equals(left.getRotationOffset(), right.getRotationOffset())
+                && left.isDetachedFromModel() == right.isDetachedFromModel()
+                && left.isClearParticlesOnRemove() == right.isClearParticlesOnRemove();
+    }
+
+    private static boolean sameParticles(ModelParticle[] current, List<ModelParticle> next) {
+        int length = current == null ? 0 : current.length;
+        if (length != next.size()) return false;
+        for (int i = 0; i < length; i++) {
+            if (!sameParticle(current[i], next.get(i))) return false;
+        }
+        return true;
+    }
+
     private static boolean sameAttachment(ModelAttachment left, ModelAttachment right) {
         if (left == right) return true;
         return left != null && right != null
@@ -274,8 +348,10 @@ public final class PlayerModelRenderer {
                 && Double.compare(left.getWeight(), right.getWeight()) == 0;
     }
 
-    private static boolean hasSameRebuildState(Model current, List<ModelAttachment> attachments, BodySkinData body) {
+    private static boolean hasSameRebuildState(Model current, List<ModelAttachment> attachments, List<ModelParticle> particles,
+                                               BodySkinData body) {
         return sameAttachments(current.getAttachments(), attachments)
+                && sameParticles(current.getParticles(), particles)
                 && Objects.equals(current.getGradientSet(), body.gradientSet() != null ? body.gradientSet() : current.getGradientSet())
                 && Objects.equals(current.getGradientId(), !body.gradientId().isEmpty() ? body.gradientId() : current.getGradientId())
                 && Objects.equals(current.getTexture(), body.texture() != null ? body.texture() : current.getTexture())
@@ -290,7 +366,8 @@ public final class PlayerModelRenderer {
         return true;
     }
 
-    private static Model copyModelWithAttachments(Model current, List<ModelAttachment> attachments, BodySkinData body) {
+    private static Model copyModelWithAttachments(Model current, List<ModelAttachment> attachments, List<ModelParticle> particles,
+                                                  BodySkinData body) {
         String gradientSet = body.gradientSet() != null ? body.gradientSet() : current.getGradientSet();
         String gradientId = !body.gradientId().isEmpty() ? body.gradientId() : current.getGradientId();
         String texture = body.texture() != null ? body.texture() : current.getTexture();
@@ -319,7 +396,7 @@ public final class PlayerModelRenderer {
                 animationSetMap,
                 current.getCamera(),
                 current.getLight(),
-                current.getParticles(),
+                particles.isEmpty() && current.getParticles() == null ? null : particles.toArray(new ModelParticle[0]),
                 current.getTrails(),
                 current.getBlockCollisionEffects(),
                 current.getPhysicsValues(),

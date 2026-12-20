@@ -28,6 +28,10 @@ public final class InventoryOperations {
                 var equipment = store.getComponent(ref, com.supremosan.custominventory.api.ExtraEquipment.TYPE);
                 return equipment == null ? null : equipment.getInventory();
             }
+            if (section == NativeInventorySection.BELT) {
+                return com.supremosan.custominventory.api.EquipmentManager.container(ref, store,
+                        com.supremosan.custominventory.api.ExtraEquipment.BELT);
+            }
             return InventoryUtils.getSectionById(ref, section.id(), store);
         } catch (Throwable ignored) {
             return null;
@@ -89,7 +93,7 @@ public final class InventoryOperations {
         if (target == null && selection != null && selection.section() == targetSection) target = selection.container();
         Result result = validate(selection, source, target, targetSlot, quantity, false);
         if (result != Result.SUBMITTED) return result;
-        if (selection.section() == NativeInventorySection.EXTRA || targetSection == NativeInventorySection.EXTRA) {
+        if (selection.section().modContainer() || targetSection.modContainer()) {
             var moved = source.moveItemStackFromSlotToSlot((short) selection.slot(), quantity, target, (short) targetSlot);
             return moved.succeeded() ? Result.SUBMITTED : Result.DENIED;
         }
@@ -105,7 +109,7 @@ public final class InventoryOperations {
         ItemContainer source = selection == null ? null : resolveContainer(ref, store, selection.section());
         Result validation = validateSource(selection, source, quantity);
         if (validation != Result.SUBMITTED) return validation;
-        if (selection.section() == NativeInventorySection.EXTRA) {
+        if (selection.section().modContainer()) {
             var event = new com.hypixel.hytale.server.core.event.events.ecs.DropItemEvent.PlayerRequest(
                     selection.section().id(), (short) selection.slot());
             event.setCancelled(com.hypixel.hytale.server.core.modules.entity.gamemode.GameModeTypes.preventsItemDrops(ref, store));

@@ -44,12 +44,44 @@ tasks.register("buildToMavenLocal") {
 }
 
 val runDirectory = file(findProperty("serverRunDir") ?: "run")
-val trueBackpackLibs = file(findProperty("trueBackpackLibs") ?: "../Hytale-TrueBackpack/build/libs")
+// The mods that run beside CustomInventory on the development server, each built in its sibling project with its
+// own wrapper so runServer always installs its current code.
+//   -P<key>Dir=<path> / -P<key>Libs=<path>  use a project or jar folder elsewhere (key: trueBackpack, trueHats, trueToolBelt)
+//   -Pwithout<Name>=true                    leave that mod out of the run, e.g. -PwithoutTrueHats=true
+//   -PskipModBuilds=true                    reuse the last jars (-PskipTrueBackpackBuild=true still skips TrueBackpack's)
+class SiblingMod(val name: String, val key: String, defaultDir: String) {
+    val dir: File = file(findProperty("${key}Dir") ?: defaultDir)
+    val libs: File = file(findProperty("${key}Libs") ?: dir.resolve("build/libs"))
+    val installed: Boolean get() = findProperty("without$name") != "true"
+}
+val siblingMods = listOf(
+    SiblingMod("TrueBackpack", "trueBackpack", "../Hytale-TrueBackpack"),
+    SiblingMod("TrueHats", "trueHats", "../Hytale-TrueHats"),
+    SiblingMod("TrueToolBelt", "trueToolBelt", "../Hytale-TrueToolBelt"),
+)
+
+val buildSiblingMods = siblingMods.map { mod ->
+    tasks.register<Exec>("build${mod.name}") {
+        group = "hytale"
+        description = "Builds the ${mod.name} jar in the sibling project."
+        onlyIf {
+            mod.installed && mod.dir.resolve("build.gradle.kts").isFile && findProperty("skipModBuilds") != "true"
+                    && findProperty("skip${mod.name}Build") != "true"
+        }
+        workingDir = mod.dir
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        commandLine(
+            if (windows) listOf("cmd", "/c", mod.dir.resolve("gradlew.bat").absolutePath)
+            else listOf(mod.dir.resolve("gradlew").absolutePath)
+        )
+        args("jar", "--console=plain")
+    }
+}
 
 val prepareRunServer = tasks.register("prepareRunServer") {
     group = "hytale"
-    description = "Builds and installs CustomInventory into the development server."
-    dependsOn(tasks.jar)
+    description = "Builds and installs CustomInventory, TrueBackpack, TrueHats and TrueToolBelt into the development server."
+    dependsOn(tasks.jar, buildSiblingMods)
     doLast {
         check(serverJar.get().isFile) { "Server JAR not found. Set -PhytaleServerJar=<path>." }
         check(assetsZip.get().isFile) { "Assets.zip not found. Set -PhytaleAssetsZip=<path>." }
@@ -58,16 +90,23 @@ val prepareRunServer = tasks.register("prepareRunServer") {
             into(runDirectory.resolve("mods"))
             rename { "CustomInventory-dev.jar" }
         }
-        // TrueBackpack runs beside CustomInventory: install its last build (run its `jar` task first).
-        val trueBackpack = fileTree(trueBackpackLibs) {
-            include("TrueBackpack-*.jar")
-            exclude("*-sources.jar", "*-TRANSMOG.jar")
-        }.files.maxByOrNull { it.lastModified() }
-        if (trueBackpack == null) logger.warn("TrueBackpack jar not found in $trueBackpackLibs: running without it.")
-        else copy {
-            from(trueBackpack)
-            into(runDirectory.resolve("mods"))
-            rename { "TrueBackpack-dev.jar" }
+        // Each sibling mod runs beside CustomInventory: install the jar its build task just made.
+        for (mod in siblingMods) {
+            val target = runDirectory.resolve("mods/${mod.name}-dev.jar")
+            if (!mod.installed) {
+                if (target.delete()) logger.lifecycle("${mod.name} left out of this run.")
+                continue
+            }
+            val jar = fileTree(mod.libs) {
+                include("${mod.name}-*.jar")
+                exclude("*-sources.jar", "*-TRANSMOG.jar")
+            }.files.maxByOrNull { it.lastModified() }
+            if (jar == null) logger.warn("${mod.name} jar not found in ${mod.libs}: running without it.")
+            else copy {
+                from(jar)
+                into(runDirectory.resolve("mods"))
+                rename { target.name }
+            }
         }
         runDirectory.resolve("permissions.json").takeUnless { it.exists() }
             ?.writeText("{\"users\":{},\"groups\":{}}\n")

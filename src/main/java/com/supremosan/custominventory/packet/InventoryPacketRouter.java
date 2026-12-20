@@ -33,7 +33,8 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
             "#InventoryShell #PlayerPanelHost #UtilityChoiceGrid1.Slots",
             "#InventoryShell #PlayerPanelHost #UtilityChoiceGrid2.Slots",
             "#InventoryShell #PlayerPanelHost #UtilityChoiceGrid3.Slots",
-            "#InventoryShell #ContentHost #BackpackGrid.Slots");
+            "#InventoryShell #ContentHost #BackpackGrid.Slots",
+            "#InventoryShell #ContentHost #BeltGrid.Slots");
 
     public interface Actions<K> {
         boolean enqueue(K connection, Runnable task);
@@ -163,7 +164,7 @@ public final class InventoryPacketRouter<K> implements AutoCloseable {
         if (selector == null) return false;
         if (STABLE_INVENTORY_SLOT_SELECTORS.contains(selector)) return true;
         if (selector.contains("#PocketCrafting")) return true;
-        if (selector.endsWith("#BackpackGrid.Slots")) return true;
+        if (selector.endsWith("#BackpackGrid.Slots") || selector.endsWith("#BeltGrid.Slots")) return true;
         return false;
     }
 

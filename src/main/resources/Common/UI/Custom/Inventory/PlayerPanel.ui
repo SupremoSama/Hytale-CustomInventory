@@ -108,8 +108,9 @@ $C.@DecoratedContainer #PlayerPanel {
         }
       }
       Group #CharacterTabs {
-        Anchor: (Left: 302, Top: 98, Width: 72, Height: 212);
-        Background: "Textures/SubMenuBackground.png";
+        // Placed by InventoryShellPage.applyCharacterTabLayout, in step with #ArmorGrid's slots.
+        Anchor: (Left: 303, Top: 50, Width: 72, Height: 230);
+        Background: "Textures/SubMenuBackground3.png";
         Group #Navigation { Anchor: (Full: 0); }
         Group #ExtensionButtons { Anchor: (Full: 0); }
         Group #NavigationExtensions { Anchor: (Full: 0); }

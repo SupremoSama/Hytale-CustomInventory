@@ -59,3 +59,4 @@ custominventory.inventory.pants=Jambières
 custominventory.inventory.armor_visible={0} : visible. Cliquez pour masquer.
 custominventory.inventory.armor_hidden={0} : masqué. Cliquez pour afficher.
 custominventory.inventory.armor_locked={0} : la visibilité est verrouillée par ce monde.
+custominventory.tooltip.belt_settings=Ajuster les outils\n\nDéplacez, tournez et redimensionnez les outils accrochés à la ceinture.

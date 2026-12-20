@@ -59,3 +59,4 @@ custominventory.inventory.pants=Grebas
 custominventory.inventory.armor_visible={0}: visible. Haz clic para ocultar.
 custominventory.inventory.armor_hidden={0}: oculto. Haz clic para mostrar.
 custominventory.inventory.armor_locked={0}: la visibilidad está bloqueada por este mundo.
+custominventory.tooltip.belt_settings=Ajustar herramientas\n\nMueve, gira y cambia el tamaño de las herramientas colgadas del cinturón.

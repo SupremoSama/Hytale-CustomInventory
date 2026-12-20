@@ -45,6 +45,95 @@ public final class EquipmentManager {
     public record VisibilityChange(Ref<EntityStore> ref, Store<EntityStore> store, short slot,
                                    boolean visible, ItemStack equipped) { }
 
+    /** Supplies the container that an equipped item carries, such as a belt's tool slots; null when there is none. */
+    @FunctionalInterface
+    public interface ContainerProvider {
+        ItemContainer container(Ref<EntityStore> ref, Store<EntityStore> store);
+    }
+
+    private static final ConcurrentHashMap<Short, ContainerProvider> CONTAINERS = new ConcurrentHashMap<>();
+
+    /** What a slot's settings button does (the belt page's gear): opens the owning mod's own settings. */
+    @FunctionalInterface
+    public interface SettingsAction {
+        void open(Ref<EntityStore> ref, Store<EntityStore> store);
+    }
+
+    private static final ConcurrentHashMap<Short, SettingsAction> SETTINGS = new ConcurrentHashMap<>();
+
+    /**
+     * Gives the belt page a settings button that runs {@code action} on the world thread, after the inventory's
+     * event (the action may open a page of its own in place of the inventory).
+     */
+    public static InventoryRegistry.Registration setSettingsAction(short slot, SettingsAction action) {
+        requireSlot(slot);
+        Objects.requireNonNull(action, "action");
+        if (slot != ExtraEquipment.BELT) throw new IllegalArgumentException("Only the belt page has a settings button");
+        if (SETTINGS.putIfAbsent(slot, action) != null)
+            throw new IllegalStateException("A settings action is already set for slot " + slot);
+        var closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true)) SETTINGS.remove(slot, action);
+        };
+    }
+
+    public static boolean hasSettingsAction(short slot) {
+        return SETTINGS.containsKey(slot);
+    }
+
+    public static void openSettings(Ref<EntityStore> ref, Store<EntityStore> store, short slot) {
+        var action = SETTINGS.get(slot);
+        if (action == null || ref == null || !ref.isValid() || store == null) return;
+        store.getExternalData().getWorld().execute(() -> {
+            if (!ref.isValid()) return;
+            try {
+                action.open(ref, store);
+            } catch (RuntimeException failure) {
+                LOGGER.atWarning().withCause(failure).log("Settings action failed for slot %s", slot);
+            }
+        });
+    }
+
+    /**
+     * Shows the container of the item in a gear slot as its own inventory page. Only {@link ExtraEquipment#BELT} has
+     * a page: setting its provider adds the tool belt tab, whose grid (section {@link ExtraEquipment#BELT_SECTION_ID})
+     * shows the container and takes part in drag and drop, shift-click and drop like the backpack grid. The tab is
+     * locked while the provider returns no container or an empty one. The container stays the provider's: it must
+     * save its own contents.
+     */
+    public static InventoryRegistry.Registration setContainerProvider(short slot, ContainerProvider provider) {
+        requireSlot(slot);
+        Objects.requireNonNull(provider, "provider");
+        if (slot != ExtraEquipment.BELT) throw new IllegalArgumentException("Only the belt slot can show a container");
+        if (CONTAINERS.putIfAbsent(slot, provider) != null)
+            throw new IllegalStateException("A container provider is already set for slot " + slot);
+        InventoryRegistry.Registration page = registerBeltPage();
+        var closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true) && CONTAINERS.remove(slot, provider)) page.close();
+        };
+    }
+
+    /** The container of the item in the slot, from its provider, or null. */
+    public static ItemContainer container(Ref<EntityStore> ref, Store<EntityStore> store, short slot) {
+        var provider = CONTAINERS.get(slot);
+        if (provider == null || ref == null || !ref.isValid() || store == null) return null;
+        try {
+            return provider.container(ref, store);
+        } catch (RuntimeException failure) {
+            LOGGER.atWarning().withCause(failure).log("Equipment container provider failed for slot %s", slot);
+            return null;
+        }
+    }
+
+    private static InventoryRegistry.Registration registerBeltPage() {
+        var plugin = com.supremosan.custominventory.CustomInventoryPlugin.get();
+        if (plugin == null) return () -> { };
+        return plugin.getInventoryRegistry().registerInventoryPage(new InventoryPageDefinition(
+                com.supremosan.custominventory.ui.InventoryShellPage.BELT_PAGE, "Tool belt", 25,
+                context -> new com.supremosan.custominventory.inventory.BeltInventoryContent()));
+    }
+
     public static InventoryRegistry.Registration addListener(short slot, Listener listener) {
         requireSlot(slot);
         Objects.requireNonNull(listener, "listener");

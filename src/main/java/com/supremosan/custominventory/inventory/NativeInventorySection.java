@@ -8,7 +8,9 @@ public enum NativeInventorySection {
     ARMOR(InventoryComponent.ARMOR_SECTION_ID, "ArmorGrid"),
     UTILITY(InventoryComponent.UTILITY_SECTION_ID, "UtilityGrid"),
     BACKPACK(InventoryComponent.BACKPACK_SECTION_ID, "BackpackGrid"),
-    EXTRA(com.supremosan.custominventory.api.ExtraEquipment.SECTION_ID, "ExtraEquipmentGrid");
+    EXTRA(com.supremosan.custominventory.api.ExtraEquipment.SECTION_ID, "ExtraEquipmentGrid"),
+    /** The equipped belt's tool slots: a container from the belt's mod, shown on the belt page. */
+    BELT(com.supremosan.custominventory.api.ExtraEquipment.BELT_SECTION_ID, "BeltGrid");
 
     private final int id;
     private final String gridId;
@@ -20,6 +22,12 @@ public enum NativeInventorySection {
 
     public int id() { return id; }
     public String gridId() { return gridId; }
+
+    /** Not a section of the player's InventoryComponent: moves and drops go straight to its container. */
+    public boolean modContainer() { return this == EXTRA || this == BELT; }
+
+    /** Shown in the page area (#ContentHost) while its page is open, and not mounted otherwise. */
+    public boolean pageSection() { return this == BACKPACK || this == BELT; }
 
     public static NativeInventorySection parse(String name) {
         if (name == null) return null;

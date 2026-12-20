@@ -18,6 +18,7 @@ import com.hypixel.hytale.server.core.io.handlers.game.GamePacketHandler;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.supremosan.custominventory.ui.InventoryShellPage;
+import com.supremosan.custominventory.ui.TooltipSweepPage;
 
 import java.util.Objects;
 import java.util.function.BiPredicate;
@@ -73,7 +74,12 @@ public final class InventoryPacketBridge implements AutoCloseable {
                 if (context == null) return;
                 if (event.type == CustomPageEventType.Data && page != null && router.canDispatchInventoryInput(playerRef)
                         && page.tryHandleInventoryInput(context.ref(), context.store(), event.data)) return;
+                // The client closes the page itself on Esc, and the tooltip of the item under the mouse stays.
+                boolean sweepTooltip = event.type == CustomPageEventType.Dismiss
+                        && context.player().getPageManager().getCustomPage() instanceof InventoryShellPage shell
+                        && shell.belongsTo(playerRef) && shell.leavesTooltipOnDismiss();
                 context.player().getPageManager().handleLegacyCustomPageEvent(context.ref(), context.store(), event);
+                if (sweepTooltip) TooltipSweepPage.open(context.ref(), context.store(), playerRef);
             }
         }, InventoryShellPage.class.getName());
     }

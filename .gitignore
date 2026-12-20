@@ -34,6 +34,6 @@ build/
 /standalone-inventory/
 example-extension/build/
 
-### Vanilla UI snapshot (tools/Compare-VanillaUi.ps1) ###
 /.vanilla-ui*/
 CHANGELOG.md
+/tools/

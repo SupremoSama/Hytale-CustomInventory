@@ -39,6 +39,7 @@ import com.supremosan.custominventory.inventory.InventoryOperations;
 import com.supremosan.custominventory.inventory.PocketCraftingContent;
 import com.supremosan.custominventory.inventory.CollectedMemoriesContent;
 import com.supremosan.custominventory.inventory.BackpackInventoryContent;
+import com.supremosan.custominventory.inventory.BeltInventoryContent;
 import com.supremosan.custominventory.ui.player.PlayerInventoryPanel;
 import com.supremosan.custominventory.ui.player.UtilitySlotSelector;
 
@@ -59,6 +60,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     public static final String DEFAULT_PAGE = "inventory:native";
     public static final String MEMORIES_PAGE = "inventory:memories";
     public static final String BACKPACK_PAGE = "inventory:backpack";
+    /** Registered by {@link com.supremosan.custominventory.api.EquipmentManager#setContainerProvider} for the belt. */
+    public static final String BELT_PAGE = "inventory:belt";
 
     private static final String INVENTORY_PANELS = "@inventory:panels";
     private static final String PLAYER_PANEL = "@inventory:player";
@@ -179,6 +182,11 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         }
     }
 
+    /** Whether the client closing the page now (Esc) would leave the tooltip of the item under the mouse on screen. */
+    public boolean leavesTooltipOnDismiss() {
+        return !closing && !dismissed && !inventoryPanels.isDragging() && inventoryPanels.isPointerOnItem();
+    }
+
     /** Closes the page after taking down the item tooltip, which needs a moment on the client. World thread only. */
     public void close(Ref<EntityStore> ref, Store<EntityStore> store) {
         if (closing || dismissed || !isActive(ref, store)) return;
@@ -228,7 +236,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     private void render(UICommandBuilder commands, UIEventBuilder events, boolean initial) {
         var pages = hostedView == null ? registry.pagesSnapshot() : java.util.List.<InventoryPageDefinition>of();
         if ((MEMORIES_PAGE.equals(pageId) && memoryCapacity(activeContext) == 0)
-                || (BACKPACK_PAGE.equals(pageId) && backpackCapacity(activeContext) == 0)) pageId = DEFAULT_PAGE;
+                || (BACKPACK_PAGE.equals(pageId) && backpackCapacity(activeContext) == 0)
+                || (BELT_PAGE.equals(pageId) && beltCapacity(activeContext) == 0)) pageId = DEFAULT_PAGE;
         var selectedRegistration = hostedView == null ? registry.getPageRegistration(pageId) : null;
         if (selectedRegistration == null && !pages.isEmpty()) selectedRegistration = registry.getPageRegistration(pages.getFirst().id());
         var selected = hostedView != null ? hostedView : selectedRegistration == null ? null : selectedRegistration.definition();
@@ -245,7 +254,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         }
         pageId = selected == null ? null : selected.id();
         if (hostedView == null && pageId != null) LAST_PAGE.put(playerRef.getUuid(), pageId);
-        boolean keepBackpackBody = !initial && !pageChanged && activeContent instanceof BackpackInventoryContent;
+        boolean keepBackpackBody = !initial && !pageChanged
+                && (activeContent instanceof BackpackInventoryContent || activeContent instanceof BeltInventoryContent);
         sessionId = pageInstanceId + ":" + (++revision);
         var buttons = hostedView == null ? registry.buttonsSnapshot() : java.util.List.<InventoryButtonDefinition>of();
         boolean remountNavigation = initial || !pages.equals(renderedPages) || !buttons.equals(renderedButtons)
@@ -307,6 +317,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         renderHeader(commands, events, initial || pageChanged, selected);
         commands.set("#NavigationMapButton.Disabled", !activeContext.store().getExternalData().getWorld().getWorldMapManager().isWorldMapEnabled());
         if (!(activeContent instanceof BackpackInventoryContent)) inventoryPanels.unmountBackpack();
+        if (!(activeContent instanceof BeltInventoryContent)) inventoryPanels.unmountPageSection(NativeInventorySection.BELT);
         memoriesTabSelector = null;
         backpackTabSelector = null;
 
@@ -349,6 +360,10 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             inventoryPanels.mountBackpack(activeContext, commands,
                     new InventoryEventBindings(events, "#InventoryShell", INVENTORY_PANELS, pageInstanceId), "#InventoryShell", !keepBackpackBody);
             commands.set("#ContentHost #BackpackGrid.ShowScrollbar", backpackCapacity(activeContext) > MAX_VISIBLE_BACKPACK_SLOTS);
+        }
+        if (activeContent instanceof BeltInventoryContent) {
+            inventoryPanels.mountPageSection(NativeInventorySection.BELT, activeContext, commands,
+                    new InventoryEventBindings(events, "#InventoryShell", INVENTORY_PANELS, pageInstanceId), "#InventoryShell", !keepBackpackBody);
         }
         renderExtensions(commands, events, initial);
     }
@@ -466,11 +481,13 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         boolean memories = activeContent instanceof CollectedMemoriesContent;
         boolean backpack = activeContent instanceof BackpackInventoryContent;
         boolean crafting = activeContent instanceof PocketCraftingContent;
-        int capacity = backpack ? backpackCapacity(activeContext) : 0;
-        applyContentLayout(commands, backpack, memories, capacity);
+        boolean belt = activeContent instanceof BeltInventoryContent;
+        int capacity = backpack ? backpackCapacity(activeContext) : belt ? beltCapacity(activeContext) : 0;
+        applyContentLayout(commands, backpack || belt, memories, capacity);
+        // The backpack and the belt show their action buttons where the other pages have a title.
         commands.set("#PageTitle.Text", crafting ? text("title.pocket_crafting")
                 : memories ? text("title.memories")
-                : backpack ? "" : selected == null ? "" : selected.title());
+                : backpack || belt ? "" : selected == null ? "" : selected.title());
         if (crafting) {
             var content = (PocketCraftingContent) activeContent;
             if (mount) {
@@ -485,7 +502,7 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         } else if (memories) {
             if (mount) commands.append("#PageHeaderActions", "Inventory/Memories/Count.ui");
             commands.set("#MemoryCount.Text", memoryCount(activeContext) + "/" + memoryCapacity(activeContext));
-        } else if (backpack && mount) {
+        } else if ((backpack || belt) && mount) {
             commands.append("#PageHeaderActions", "Inventory/BackpackActions.ui");
             String[] ids = {"#TakeAllButton", "#PutAllButton", "#QuickStackButton", "#BackpackSortButton"};
             String[] actions = {"TakeAll", "PutAll", "QuickStack", "SortBackpack"};
@@ -497,16 +514,36 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                         Message.translation("server.custominventory.tooltip." + tooltips[index]).param("key", keys[index]));
                 events.addEventBinding(CustomUIEventBindingType.Activating, ids[index], headerEvent("BackpackHeader", actions[index]));
             }
+            if (belt && com.supremosan.custominventory.api.EquipmentManager.hasSettingsAction(
+                    com.supremosan.custominventory.api.ExtraEquipment.BELT)) {
+                commands.append("#PageHeaderActions", "Inventory/BeltSettingsAction.ui");
+                commands.set("#BeltSettingsButton.TooltipText", Message.translation("server.custominventory.tooltip.belt_settings"));
+                events.addEventBinding(CustomUIEventBindingType.Activating, "#BeltSettingsButton",
+                        headerEvent("BackpackHeader", "BeltSettings"));
+            }
         }
     }
 
+    // The tabs follow the armor slots on the left of the character: one tab per 76px slot step, each centred on a slot.
+    // The strip's background is drawn for this layout by tools/build_tab_background.py, one texture per tab count.
+    private static final int TAB_STRIP_TOP = 50;
+    private static final int TAB_STEP = 76;
+    private static final int TAB_INSET = 4;
+    private static final int TAB_SIZE = 70;
+    private static final int TAB_BACKGROUND_MIN = 3;
+    private static final int TAB_BACKGROUND_MAX = 8;
+
     static void applyCharacterTabLayout(UICommandBuilder commands, int entries) {
+        int tabs = Math.max(TAB_BACKGROUND_MIN, entries);
         var anchor = new Anchor();
         anchor.setLeft(Value.of(303));
-        anchor.setTop(Value.of(98));
+        anchor.setTop(Value.of(TAB_STRIP_TOP));
         anchor.setWidth(Value.of(72));
-        anchor.setHeight(Value.of(Math.max(212, entries * 67 + 11)));
+        anchor.setHeight(Value.of(tabs * TAB_STEP + 2 * TAB_INSET - (TAB_STEP - TAB_SIZE)));
         commands.setObject("#CharacterTabs.Anchor", anchor);
+        // Past the last texture drawn, the longest one stretches.
+        commands.setObject("#CharacterTabs.Background", new PatchStyle(Value.of(
+                "Inventory/Textures/SubMenuBackground" + Math.min(tabs, TAB_BACKGROUND_MAX) + ".png")));
     }
 
     static void applyContentLayout(UICommandBuilder commands, boolean backpack, boolean memories, int capacity) {
@@ -549,11 +586,12 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     private void renderTab(UICommandBuilder commands, String selector, String id, String title, boolean selected) {
         String icon = DEFAULT_PAGE.equals(id) ? "PocketCrafting" : MEMORIES_PAGE.equals(id) ? "Memories"
-                : BACKPACK_PAGE.equals(id) ? "Backpack" : "Recipes";
+                : BACKPACK_PAGE.equals(id) ? "Backpack" : BELT_PAGE.equals(id) ? "Belt" : "Recipes";
         boolean locked = pageLocked(id);
         commands.set(selector + ".TooltipText", DEFAULT_PAGE.equals(id) ? text("tab.pocket_crafting")
                 : MEMORIES_PAGE.equals(id) ? text(locked ? "tab.memories_locked" : "tab.memories")
-                : BACKPACK_PAGE.equals(id) ? text(locked ? "tab.backpack_locked" : "tab.backpack") : title);
+                : BACKPACK_PAGE.equals(id) ? text(locked ? "tab.backpack_locked" : "tab.backpack")
+                : BELT_PAGE.equals(id) ? text(locked ? "tab.belt_locked" : "tab.belt") : title);
         commands.setObject(selector + " #IconInactive.Background", new PatchStyle(Value.of(tabIconPath(icon, locked ? "Locked" : ""))));
         commands.setObject(selector + " #IconActive.Background", new PatchStyle(Value.of(tabIconPath(icon, "Active"))));
         int size = "Backpack".equals(icon) ? 50 : 48;
@@ -572,8 +610,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
 
     private static Anchor tabAnchor(int index) {
         var anchor = new Anchor();
-        anchor.setLeft(Value.of(1)); anchor.setTop(Value.of(4 + index * 67));
-        anchor.setWidth(Value.of(70)); anchor.setHeight(Value.of(70));
+        anchor.setLeft(Value.of(1)); anchor.setTop(Value.of(TAB_INSET + index * TAB_STEP));
+        anchor.setWidth(Value.of(TAB_SIZE)); anchor.setHeight(Value.of(TAB_SIZE));
         return anchor;
     }
 
@@ -584,7 +622,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     /** Locked tabs stay enabled, as in vanilla: they show their tooltip and ignore clicks. */
     private boolean pageLocked(String id) {
         return MEMORIES_PAGE.equals(id) && memoryCapacity(activeContext) == 0
-                || BACKPACK_PAGE.equals(id) && backpackCapacity(activeContext) == 0;
+                || BACKPACK_PAGE.equals(id) && backpackCapacity(activeContext) == 0
+                || BELT_PAGE.equals(id) && beltCapacity(activeContext) == 0;
     }
 
     private static int memoryCapacity(InventoryContext context) {
@@ -599,10 +638,14 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
         var backpack = InventoryOperations.resolveContainer(context.ref(), context.store(), NativeInventorySection.BACKPACK);
         return backpack == null ? 0 : backpack.getCapacity();
     }
+    private static int beltCapacity(InventoryContext context) {
+        var belt = InventoryOperations.resolveContainer(context.ref(), context.store(), NativeInventorySection.BELT);
+        return belt == null ? 0 : belt.getCapacity();
+    }
     private static NativeTabState readNativeTabState(InventoryContext context) {
         var backpack = InventoryOperations.resolveContainer(context.ref(), context.store(), NativeInventorySection.BACKPACK);
         return new NativeTabState(memoryCapacity(context), memoryCount(context), backpack == null ? 0 : backpack.getCapacity(),
-                InventorySlotUsage.occupiedSlots(backpack));
+                InventorySlotUsage.occupiedSlots(backpack), beltCapacity(context));
     }
     private void writeNativeBadges(UICommandBuilder commands, NativeTabState state) {
         if (memoriesTabSelector != null) {
@@ -614,7 +657,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             commands.set(backpackTabSelector + " #BadgeCount.Text", String.valueOf(state.backpackCount()));
         }
     }
-    private record NativeTabState(int memoryCapacity, int memoryCount, int backpackCapacity, int backpackCount) { }
+    private record NativeTabState(int memoryCapacity, int memoryCount, int backpackCapacity, int backpackCount,
+                                  int beltCapacity) { }
 
     private EventData navigationEvent(String action, String target) {
         return new EventData().append("Action", action).append("Target", target).append("SessionId", navigationInstanceId);
@@ -651,7 +695,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
             case "CraftingHeader", "BackpackHeader" -> {
                 if (activeRegistration != registry.getPageRegistration(pageId)) return;
                 if (("CraftingHeader".equals(event.action) && activeContent instanceof PocketCraftingContent)
-                        || ("BackpackHeader".equals(event.action) && activeContent instanceof BackpackInventoryContent)) {
+                        || ("BackpackHeader".equals(event.action)
+                                && (activeContent instanceof BackpackInventoryContent || activeContent instanceof BeltInventoryContent))) {
                     activeContent.handleEvent(activeContext, event.headerContentEvent());
                     requestRefresh();
                 }
@@ -921,8 +966,10 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
     }
 
     /** Does what the backpack header button does. Nothing happens while another page is shown. */
+    /** The backpack's header keys, which the belt page shares. */
     private void backpackKey(String action) {
-        if (!(activeContent instanceof BackpackInventoryContent) || activeRegistration != registry.getPageRegistration(pageId)) return;
+        if (!(activeContent instanceof BackpackInventoryContent || activeContent instanceof BeltInventoryContent)
+                || activeRegistration != registry.getPageRegistration(pageId)) return;
         activeContent.handleEvent(activeContext, new InventoryContentEvent(action, "", null));
     }
 
@@ -1111,7 +1158,8 @@ public final class InventoryShellPage extends InteractiveCustomUIPage<InventoryS
                     var tabs = readNativeTabState(context);
                     if (!tabs.equals(nativeTabState)) {
                         if (nativeTabState != null && (tabs.memoryCapacity() != nativeTabState.memoryCapacity()
-                                || tabs.backpackCapacity() != nativeTabState.backpackCapacity())) requestRefresh();
+                                || tabs.backpackCapacity() != nativeTabState.backpackCapacity()
+                                || tabs.beltCapacity() != nativeTabState.beltCapacity())) requestRefresh();
                         else { writeNativeBadges(commands, tabs); nativeTabState = tabs; }
                     }
                     if (activeContent instanceof CollectedMemoriesContent memories && memories.needsRefresh(context)) requestRefresh();

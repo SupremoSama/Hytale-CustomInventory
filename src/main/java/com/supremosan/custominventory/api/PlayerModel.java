@@ -4,6 +4,7 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.asset.type.model.config.ModelAsset;
 import com.hypixel.hytale.server.core.asset.type.model.config.ModelAttachment;
+import com.hypixel.hytale.server.core.asset.type.model.config.ModelParticle;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.supremosan.custominventory.render.PlayerModelRenderer;
 
@@ -28,6 +29,22 @@ public final class PlayerModel {
     }
 
     public static boolean hasAttachment(UUID player, String key) { return getAttachment(player, key) != null; }
+
+    /**
+     * Adds a particle effect to the player's model under the given key, like a model asset's "Particles".
+     * Its TargetNodeName may name a node inside one of the model's attachments (a hat's torch flame, say).
+     */
+    public static void putParticle(UUID player, String key, ModelParticle particle) {
+        PlayerModelRenderer.putParticle(Objects.requireNonNull(player, "player"), key(key), particle);
+    }
+
+    public static void removeParticle(UUID player, String key) {
+        PlayerModelRenderer.removeParticle(Objects.requireNonNull(player, "player"), key(key));
+    }
+
+    public static ModelParticle getParticle(UUID player, String key) {
+        return PlayerModelRenderer.getParticle(Objects.requireNonNull(player, "player"), key(key));
+    }
 
     public static void requestRebuild(UUID player) {
         PlayerModelRenderer.requestRebuild(Objects.requireNonNull(player, "player"), PlayerModelRenderer.Mode.ATTACHMENTS);

@@ -326,7 +326,13 @@ public final class NativeInventoryContent implements InventoryContent {
 
     public void mountBackpack(InventoryContext context, UICommandBuilder commands, InventoryEventBindings events,
                               String selector, boolean bindEvents) {
-        var section = NativeInventorySection.BACKPACK;
+        mountPageSection(NativeInventorySection.BACKPACK, context, commands, events, selector, bindEvents);
+    }
+
+    /** Shows a page section's grid (backpack or belt) in #ContentHost and takes it into drag and drop. */
+    public void mountPageSection(NativeInventorySection section, InventoryContext context, UICommandBuilder commands,
+                                 InventoryEventBindings events, String selector, boolean bindEvents) {
+        if (!section.pageSection()) throw new IllegalArgumentException("Not a page section: " + section);
         boolean sourceReleased = releasedSources.remove(section);
         var container = InventoryOperations.resolveContainer(context.ref(), context.store(), section);
         var previous = displayed.get(section);
@@ -368,23 +374,27 @@ public final class NativeInventoryContent implements InventoryContent {
     }
 
     public void unmountBackpack() {
-        displayed.remove(NativeInventorySection.BACKPACK);
-        displayedDescriptions.remove(NativeInventorySection.BACKPACK);
-        displayedContainers.remove(NativeInventorySection.BACKPACK);
-        if (selection != null && selection.section() == NativeInventorySection.BACKPACK) selection = null;
-        if (dragOrigin != null && dragOrigin.section() == NativeInventorySection.BACKPACK) {
+        unmountPageSection(NativeInventorySection.BACKPACK);
+    }
+
+    public void unmountPageSection(NativeInventorySection section) {
+        displayed.remove(section);
+        displayedDescriptions.remove(section);
+        displayedContainers.remove(section);
+        if (selection != null && selection.section() == section) selection = null;
+        if (dragOrigin != null && dragOrigin.section() == section) {
             dragOrigin = null;
             shiftSourceGesture = false;
             rightDragSession = false;
         }
-        if (lastClickedSection == NativeInventorySection.BACKPACK) {
+        if (lastClickedSection == section) {
             lastClickedSection = null;
             lastClickedSlot = null;
         }
-        releasedSources.remove(NativeInventorySection.BACKPACK);
-        dragOrigins.entrySet().removeIf(entry -> entry.getValue().section() == NativeInventorySection.BACKPACK);
-        pendingRemovals.entrySet().removeIf(entry -> entry.getValue().origin().section() == NativeInventorySection.BACKPACK);
-        if (hoveredSelection != null && hoveredSelection.section() == NativeInventorySection.BACKPACK) hoveredSelection = null;
+        releasedSources.remove(section);
+        dragOrigins.entrySet().removeIf(entry -> entry.getValue().section() == section);
+        pendingRemovals.entrySet().removeIf(entry -> entry.getValue().origin().section() == section);
+        if (hoveredSelection != null && hoveredSelection.section() == section) hoveredSelection = null;
     }
 
     public void refreshHotbar(InventoryContext context, UICommandBuilder commands, String selector) {
@@ -1290,6 +1300,33 @@ public final class NativeInventoryContent implements InventoryContent {
             }
         }
 
+        ItemContainer beltContainer = displayedContainers.get(NativeInventorySection.BELT);
+        if (beltContainer != null) {
+            if (section == NativeInventorySection.STORAGE || section == NativeInventorySection.HOTBAR) {
+                sourceContainer.moveItemStackFromSlot(slot.shortValue(), sourceStack.getQuantity(), beltContainer);
+                if (!java.util.Objects.equals(sourceStack, sourceContainer.getItemStack(slot.shortValue()))) {
+                    releasedSources.add(section);
+                    releasedSources.add(NativeInventorySection.BELT);
+                    context.requestRefresh();
+                    return;
+                }
+                // The belt takes only tools: anything else moves between storage and hotbar as usual.
+            } else if (section == NativeInventorySection.BELT) {
+                if (storageContainer != null && hotbarContainer != null) {
+                    sourceContainer.moveItemStackFromSlot(slot.shortValue(), sourceStack.getQuantity(), hotbarContainer, storageContainer);
+                } else if (hotbarContainer != null) {
+                    sourceContainer.moveItemStackFromSlot(slot.shortValue(), sourceStack.getQuantity(), hotbarContainer);
+                } else if (storageContainer != null) {
+                    sourceContainer.moveItemStackFromSlot(slot.shortValue(), sourceStack.getQuantity(), storageContainer);
+                }
+                releasedSources.add(NativeInventorySection.BELT);
+                releasedSources.add(NativeInventorySection.STORAGE);
+                releasedSources.add(NativeInventorySection.HOTBAR);
+                context.requestRefresh();
+                return;
+            }
+        }
+
         ItemContainer bpContainer = displayedContainers.get(NativeInventorySection.BACKPACK);
         boolean backpackOpen = bpContainer != null;
         if (backpackOpen) {
@@ -1590,7 +1627,7 @@ public final class NativeInventoryContent implements InventoryContent {
             case STORAGE, HOTBAR -> "#InventoryPanelHost";
             case ARMOR, UTILITY -> "#PlayerPanelHost";
             case EXTRA -> "#ExtraEquipmentHost";
-            case BACKPACK -> "#ContentHost";
+            case BACKPACK, BELT -> "#ContentHost";
         };
         return panel + " #" + section.gridId();
     }
@@ -1635,8 +1672,8 @@ public final class NativeInventoryContent implements InventoryContent {
         releasedSources.add(targetSection);
         releasedSources.add(NativeInventorySection.STORAGE);
         releasedSources.add(NativeInventorySection.HOTBAR);
-        if (displayedContainers.containsKey(NativeInventorySection.BACKPACK)) {
-            releasedSources.add(NativeInventorySection.BACKPACK);
+        for (var section : new NativeInventorySection[]{NativeInventorySection.BACKPACK, NativeInventorySection.BELT}) {
+            if (displayedContainers.containsKey(section)) releasedSources.add(section);
         }
 
         selection = null;

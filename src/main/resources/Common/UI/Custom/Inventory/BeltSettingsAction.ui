@@ -1,0 +1,10 @@
+$T = "TooltipStyle.ui";
+$Snd = "SoundStyle.ui";
+
+// The belt page's settings button, after the backpack's four. Shown while a mod set a belt settings action.
+Group {
+  LayoutMode: Left;
+  Button #BeltSettingsButton { Anchor: (Width: 40, Right: 7); NavOrder: 4; TextTooltipStyle: $T.@ButtonTextTooltipStyle; Style: (Sounds: $Snd.@ButtonsSmall);
+    Group { Anchor: (Width: 24, Height: 24); Background: "Textures/SettingsIcon.png"; }
+  }
+}

@@ -59,3 +59,4 @@ custominventory.inventory.pants=Armadura das pernas
 custominventory.inventory.armor_visible={0}: visível. Clique para ocultar.
 custominventory.inventory.armor_hidden={0}: oculto. Clique para mostrar.
 custominventory.inventory.armor_locked={0}: a visibilidade está bloqueada neste mundo.
+custominventory.tooltip.belt_settings=Ajustar ferramentas\n\nMova, gire e redimensione as ferramentas penduradas no cinto.
